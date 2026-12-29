@@ -5,7 +5,7 @@
  *
  * Shared HTTP client and normalization utilities for Shinigami
  * (domain configured via SHINIGAMI_BASE_URL, e.g. https://s2.shinigami.mx,
- * via internal API SHINIGAMI_API_URL / https://api.shngm.io/v1).
+ * via internal API SHINIGAMI_API_URL / https://api.shinigami.io/v1).
  *
  * Patterns adapted from:
  * - KanekiCraynet/api-manga (Shinigami API, UA rotation, CF detection)
@@ -101,10 +101,14 @@ const buildHeaders = (extraHeaders = {}) => {
   const headers = {
     'User-Agent': getNextUserAgent(),
     'Accept': 'application/json, text/plain, */*',
-    'Accept-Language': 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7',
-    'Cache-Control': 'no-cache',
+    'Accept-Language': 'en-US,en;q=0.9,id;q=0.8',
     'Origin': baseUrl,
     'Referer': `${baseUrl}/`,
+    'Sec-Fetch-Dest': 'empty',
+    'Sec-Fetch-Mode': 'cors',
+    'Sec-Fetch-Site': 'cross-site',
+    'DNT': '1',
+    'Sec-GPC': '1',
     ...extraHeaders
   };
 
@@ -175,12 +179,17 @@ const fetchShinigamiJson = async (endpointOrUrl, options = {}) => {
       throw new Error(`Invalid JSON payload received from Shinigami API: ${url}`);
     }
 
-    if (payload.retcode !== 0) {
+    // Legacy api.shngm.io returns retcode === 0; newer api.shinigami.io omits retcode and returns { data, meta }
+    if (payload.retcode !== undefined && payload.retcode !== 0) {
       const err = new Error(
         `Shinigami API returned retcode=${payload.retcode} (${payload.message || 'unknown error'}) for ${url}`
       );
       err.retcode = payload.retcode;
       throw err;
+    }
+
+    if (payload.data === undefined) {
+      throw new Error(`Invalid Shinigami API payload (missing "data" field): ${url}`);
     }
 
     return payload;

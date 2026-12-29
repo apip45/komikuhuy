@@ -692,7 +692,7 @@ Jika mengalami masalah:
 
 ## 🌐 Multi-Source: Shinigami
 
-Selain **Komiku.org** (default), scraper sekarang mendukung **Shinigami** (`SHINIGAMI_BASE_URL`, default `https://s2.shinigami.mx`) melalui API internal `https://api.shngm.io/v1` menggunakan flag `--source shinigami`.
+Selain **Komiku.org** (default), scraper sekarang mendukung **Shinigami** (`SHINIGAMI_BASE_URL`, default `https://s2.shinigami.mx`) melalui API internal `https://api.shinigami.io/v1` menggunakan flag `--source shinigami`.
 
 ### Migrasi Database
 Jalankan migrasi terbaru untuk menambahkan kolom `komik.source`, `komik.source_id`, dan `chapter.source_id` beserta index-nya:
@@ -704,7 +704,7 @@ npm run migrate
 ### Environment Variables Opsional
 ```env
 SHINIGAMI_BASE_URL=https://s2.shinigami.mx
-SHINIGAMI_API_URL=https://api.shngm.io/v1
+SHINIGAMI_API_URL=https://api.shinigami.io/v1
 SHINIGAMI_IMAGE_BASE_URL=https://delivery.shngm.id
 CF_CLEARANCE=
 SCRAPER_USER_AGENT=

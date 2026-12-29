@@ -4,7 +4,7 @@
  * ===========================================
  *
  * Fetches comic lists, latest updates, popular comics, and search results
- * from the Shinigami internal JSON API (https://api.shngm.io/v1/manga/list).
+ * from the Shinigami internal JSON API (https://api.shinigami.io/v1/manga/list).
  */
 
 const config = require('../../config/scraper.config');
@@ -79,16 +79,23 @@ const ShinigamiComicListScraper = {
    */
   async scrapePageWithMeta(pageNum = 1, opts = {}) {
     const page = Math.max(1, parseInt(pageNum, 10) || 1);
-    const pageSize = parseInt(opts.pageSize, 10) || config.shinigami.pageSize || 24;
-    const sort = opts.sort || 'latest';
-    const sortOrder = opts.sortOrder || 'desc';
+    const pageSize = parseInt(opts.pageSize, 10) || config.shinigami.pageSize || 30;
+    const offset = (page - 1) * pageSize;
 
     const params = new URLSearchParams({
-      page: String(page),
-      page_size: String(pageSize),
-      sort,
-      sort_order: sortOrder
+      offset: String(offset),
+      limit: String(pageSize)
     });
+
+    // Only set sort explicitly when requested, or default to 'latest' when not searching
+    const sort = opts.sort || (opts.query ? null : 'latest');
+    if (sort) {
+      params.set('sort', String(sort));
+    }
+
+    if (opts.sortOrder) {
+      params.set('sort_order', String(opts.sortOrder));
+    }
 
     if (opts.query) {
       params.set('q', String(opts.query).trim());
@@ -108,19 +115,27 @@ const ShinigamiComicListScraper = {
 
     const rawMeta = payload.meta || {};
     const currentPage = Number(rawMeta.page) || page;
-    const totalPages = Number(rawMeta.total_page) || (comics.length >= pageSize ? currentPage + 1 : currentPage);
+    const hasMetaTotalPage = Number(rawMeta.total_page) > 0;
+    const totalPages = hasMetaTotalPage
+      ? Number(rawMeta.total_page)
+      : (rawMeta.has_next === false ? currentPage : (comics.length >= pageSize ? currentPage + 1 : currentPage));
     const totalRecords = Number(rawMeta.total_record) || comics.length;
+    const hasNext = typeof rawMeta.has_next === 'boolean'
+      ? (rawMeta.has_next && comics.length > 0)
+      : (hasMetaTotalPage ? currentPage < totalPages && comics.length > 0 : comics.length >= pageSize);
 
     const meta = {
       page: currentPage,
-      pageSize: Number(rawMeta.page_size) || pageSize,
+      offset,
+      pageSize: Number(rawMeta.limit) || Number(rawMeta.page_size) || pageSize,
       totalPages,
       totalRecords,
-      hasNext: currentPage < totalPages && comics.length > 0,
+      nextCursor: rawMeta.next_cursor || null,
+      hasNext,
       hasPrev: currentPage > 1
     };
 
-    logger.info(`[Shinigami] Found ${comics.length} comics on page ${page}/${totalPages}`);
+    logger.info(`[Shinigami] Found ${comics.length} comics on page ${page} (hasNext=${hasNext})`);
     return { comics, meta };
   },
 
@@ -143,7 +158,7 @@ const ShinigamiComicListScraper = {
    * @returns {Promise<Array>}
    */
   async scrapeLatestPage(pageNum = 1) {
-    return this.scrapePage(pageNum, { sort: 'latest', sortOrder: 'desc' });
+    return this.scrapePage(pageNum, { sort: 'latest' });
   },
 
   /**
@@ -176,8 +191,7 @@ const ShinigamiComicListScraper = {
     for (let page = 1; page <= pageLimit; page++) {
       try {
         const { comics, meta } = await this.scrapePageWithMeta(page, {
-          sort: 'latest',
-          sortOrder: 'desc'
+          sort: 'latest'
         });
 
         if (comics.length === 0) {
@@ -220,11 +234,10 @@ const ShinigamiComicListScraper = {
    * @param {number} [pageSize=50]
    * @returns {Promise<Array>}
    */
-  async scrapePopular(pageSize = 50) {
+  async scrapePopular(pageSize = 30) {
     const { comics } = await this.scrapePageWithMeta(1, {
       pageSize,
-      sort: 'rank',
-      sortOrder: 'asc'
+      sort: 'popularity'
     });
     return comics;
   },
@@ -236,7 +249,7 @@ const ShinigamiComicListScraper = {
    * @param {number} [pageSize=50]
    * @returns {Promise<Array>}
    */
-  async search(keyword, pageSize = 50) {
+  async search(keyword, pageSize = 30) {
     const cleanKeyword = normalizeText(keyword);
     if (!cleanKeyword) {
       return [];
@@ -244,8 +257,6 @@ const ShinigamiComicListScraper = {
 
     const { comics } = await this.scrapePageWithMeta(1, {
       pageSize,
-      sort: 'latest',
-      sortOrder: 'desc',
       query: cleanKeyword
     });
     return comics;

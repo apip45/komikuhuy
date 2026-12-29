@@ -10,7 +10,7 @@
       "skipImages": false
     }
   },
-  "lastUpdated": "2026-12-29T13:38:41.078Z",
+  "lastUpdated": "2026-12-29T13:43:32.350Z",
   "fix-chapters": {
     "status": "failed",
     "startTime": "2026-01-05T10:30:07.385Z",
@@ -23,11 +23,11 @@
   },
   "single-comic": {
     "status": "completed",
-    "startTime": "2026-12-29T13:38:09.594Z",
-    "endTime": "2026-12-29T13:38:41.075Z",
+    "startTime": "2026-12-29T13:43:12.727Z",
+    "endTime": "2026-12-29T13:43:32.347Z",
     "exitCode": 0,
     "options": {
-      "source": "komiku",
+      "source": "shinigami",
       "comicParam": "51988b37-6181-4478-b294-5709d5caabc5",
       "skipChapters": false,
       "skipImages": false

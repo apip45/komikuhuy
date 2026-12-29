@@ -8,7 +8,8 @@
  *
  * Endpoints:
  * - GET /manga/detail/{mangaId}
- * - GET /chapter/{mangaId}/list?page={n}&page_size=100&sort_by=chapter_number&sort_order=desc
+ * - GET /chapter/{mangaId}/list?limit=100[&cursor={next_cursor}]
+ *   (falls back to legacy page/page_size pagination if meta.total_page is returned)
  */
 
 const config = require('../../config/scraper.config');
@@ -138,13 +139,25 @@ const ShinigamiComicDetailScraper = {
     const allRawChapters = [];
     const seenIds = new Set();
 
-    let page = 1;
-    let totalPages = 1;
+    let iteration = 1;
+    let cursor = null;
+    let mode = 'cursor'; // switches to 'page' if server returns legacy meta.total_page
+    let totalPages = null;
 
-    while (page <= totalPages && page <= maxPages) {
-      const endpoint = `/chapter/${encodeURIComponent(mangaId)}/list?page=${page}&page_size=${pageSize}&sort_by=chapter_number&sort_order=desc`;
+    while (iteration <= maxPages) {
+      let endpoint;
+      if (mode === 'page') {
+        endpoint = `/chapter/${encodeURIComponent(mangaId)}/list?page=${iteration}&page_size=${pageSize}&sort_by=chapter_number&sort_order=desc`;
+      } else {
+        const params = new URLSearchParams({ limit: String(pageSize) });
+        if (cursor) {
+          params.set('cursor', cursor);
+        }
+        endpoint = `/chapter/${encodeURIComponent(mangaId)}/list?${params.toString()}`;
+      }
+
       const payload = await fetchShinigamiJson(endpoint, {
-        operation: `shinigami-chapters-${mangaId}-p${page}`
+        operation: `shinigami-chapters-${mangaId}-p${iteration}`
       });
 
       const pageItems = Array.isArray(payload.data) ? payload.data : [];
@@ -160,23 +173,36 @@ const ShinigamiComicDetailScraper = {
         }
       }
 
-      const metaTotal = Number(payload.meta?.total_page);
-      if (!isNaN(metaTotal) && metaTotal > 0) {
+      const meta = payload.meta || {};
+      const hasCursorMeta = typeof meta.has_next === 'boolean' || meta.next_cursor !== undefined;
+      const metaTotal = Number(meta.total_page);
+
+      if (hasCursorMeta) {
+        const nextCursor = meta.next_cursor ? String(meta.next_cursor).trim() : '';
+        if (!meta.has_next || !nextCursor || nextCursor === cursor) {
+          break;
+        }
+        cursor = nextCursor;
+      } else if (!isNaN(metaTotal) && metaTotal > 0) {
+        mode = 'page';
         totalPages = metaTotal;
+        if (iteration >= totalPages) {
+          break;
+        }
       } else if (pageItems.length < pageSize) {
         break;
       } else {
-        totalPages = page + 1;
+        break;
       }
 
-      page++;
-      if (page <= totalPages && page <= maxPages) {
+      iteration++;
+      if (iteration <= maxPages) {
         await delayBetweenChapters();
       }
     }
 
-    if (page > maxPages && totalPages > maxPages) {
-      logger.warn(`[Shinigami] Reached maxChapterPages (${maxPages}) for ${mangaId}; totalPages=${totalPages}`);
+    if (iteration > maxPages) {
+      logger.warn(`[Shinigami] Reached maxChapterPages (${maxPages}) for ${mangaId}${totalPages ? `; totalPages=${totalPages}` : ''}`);
     }
 
     return this.normalizeChapters(allRawChapters);

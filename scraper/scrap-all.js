@@ -134,9 +134,10 @@ function loadProgress() {
   return null;
 }
 
-function saveProgress(page, status = 'in_progress') {
+function saveProgress(page, status = 'in_progress', meta = null) {
   try {
     const data = {
+      source: options.source,
       lastPage: page,
       status,
       lastUpdated: new Date().toISOString(),
@@ -145,6 +146,10 @@ function saveProgress(page, status = 'in_progress') {
         skipImages: options.skipImages
       }
     };
+    if (meta && typeof meta.offset === 'number') {
+      data.offset = meta.offset;
+      data.pageSize = meta.pageSize;
+    }
     fs.writeFileSync(PROGRESS_FILE, JSON.stringify(data, null, 2));
   } catch (e) {
     logger.warn(`Failed to save progress: ${e.message}`);
@@ -394,8 +399,16 @@ async function main() {
       logger.separator(`Page ${currentPage}`);
       
       try {
-        // Scrape single page
-        const pageComics = await ComicListScraper.scrapePage(currentPage);
+        // Scrape single page (use metadata when provider supports it for accurate hasNext)
+        let pageComics;
+        let pageMeta = null;
+        if (typeof ComicListScraper.scrapePageWithMeta === 'function') {
+          const result = await ComicListScraper.scrapePageWithMeta(currentPage);
+          pageComics = result.comics;
+          pageMeta = result.meta || null;
+        } else {
+          pageComics = await ComicListScraper.scrapePage(currentPage);
+        }
         
         if (!pageComics || pageComics.length === 0) {
           logger.info(`No comics found on page ${currentPage}, assuming end of list`);
@@ -437,8 +450,15 @@ async function main() {
         
         // Save progress after successfully completing this page
         if (!options.dryRun) {
-          saveProgress(currentPage, 'in_progress');
+          saveProgress(currentPage, 'in_progress', pageMeta);
           logger.info(`Progress saved: completed page ${currentPage}`);
+        }
+        
+        if (pageMeta && pageMeta.hasNext === false) {
+          logger.info(`Reached last page (${currentPage}), stopping`);
+          currentPage++;
+          hasMorePages = false;
+          break;
         }
         
         currentPage++;

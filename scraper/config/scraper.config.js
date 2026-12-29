@@ -168,9 +168,9 @@ module.exports = {
   shinigami: {
     name: 'Shinigami',
     baseUrl: stripTrailingSlash(process.env.SHINIGAMI_BASE_URL || 'https://s2.shinigami.mx'),
-    apiBaseUrl: stripTrailingSlash(process.env.SHINIGAMI_API_URL || 'https://api.shngm.io/v1'),
+    apiBaseUrl: stripTrailingSlash(process.env.SHINIGAMI_API_URL || 'https://api.shinigami.io/v1'),
     defaultImageBaseUrl: stripTrailingSlash(process.env.SHINIGAMI_IMAGE_BASE_URL || 'https://delivery.shngm.id'),
-    pageSize: 24,
+    pageSize: 30,
     chapterPageSize: 100,
     maxChapterPages: 50,
     timeout: 30000,
