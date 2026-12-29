@@ -168,8 +168,7 @@ node test-smart-logger-production.js
 
 ## 6. Known Gotchas & Legacy Files (Do Not Use)
 
-- **`models/mysql/Comic.js`, `Chapter.js`, `Page.js`, `models/mysql/index.js`**: Stub lama dari Phase 1 yang merujuk ke tabel `comics` yang tidak ada. **Selalu gunakan** `models/mysql/comic.model.js`, `chapter.model.js`, dan `image.model.js`.
-- **`scripts/maintenance.js`**: Script lama yang meng-import module yang tidak ada di project saat ini (`config/productionCache`, `services/komikCache.service`, `models/komik.model`, `models/chapter.model`). Jangan dijadikan acuan.
+- **Active MySQL models**: Gunakan `models/mysql/comic.model.js`, `chapter.model.js`, dan `image.model.js` (atau impor terpusat `{ ComicModel, ChapterModel, ImageModel }` dari `models/mysql/index.js`). Stub lama `Comic.js`, `Chapter.js`, `Page.js` dan `scripts/maintenance.js` sudah dihapus.
 - **`database/schema.sql` & `database/migrations/add_status_author.sql`**: File referensi lama. Tetap biarkan ada karena dirujuk dokumentasi lama; runner migrasi berversi otomatis mengabaikannya.
 - **`scraper/`**: Program CLI terpisah dengan `package.json` dan `config/db.js` sendiri. Jangan pernah meng-import file dari `scraper/` langsung ke runtime Express app.
 

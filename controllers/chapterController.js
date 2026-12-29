@@ -64,8 +64,7 @@ const ChapterController = {
   async readChapterPage(req, res, next) {
     const { param, chapterParam } = req.params;
     
-    logger.debug(`[CHAPTER_CTRL] readChapterPage() - ${param}/${chapterParam}`);
-    logger.info(`Chapter reader requested: ${param}/${chapterParam}`);
+    logger.info(`[CHAPTER_CTRL] Chapter reader requested: ${param}/${chapterParam}`);
     
     try {
       // Validate parameters
@@ -85,24 +84,21 @@ const ChapterController = {
       
       if (cachedData) {
         // Cache HIT - use cached data
-        logger.debug(`[CHAPTER_CTRL] Cache HIT for ${param}/${chapterParam}`);
-        logger.info(`Cache HIT: ${param}/${chapterParam}`);
+        logger.info(`[CHAPTER_CTRL] Cache HIT: ${param}/${chapterParam}`);
         
         chapter = cachedData.chapter;
         images = cachedData.images;
         navigation = cachedData.navigation;
       } else {
         // Cache MISS - fetch from database
-        logger.debug(`[CHAPTER_CTRL] Cache MISS for ${param}/${chapterParam}`);
-        logger.info(`Cache MISS: ${param}/${chapterParam}`);
+        logger.info(`[CHAPTER_CTRL] Cache MISS: ${param}/${chapterParam}`);
         
         // Fetch chapter with comic info using JOIN
         chapter = await ChapterModel.findByParams(param, chapterParam);
       
       // Handle chapter not found
       if (!chapter) {
-        logger.debug(`[CHAPTER_CTRL] Chapter not found: ${param}/${chapterParam}`);
-        logger.warn(`Chapter not found: ${param}/${chapterParam}`);
+        logger.warn(`[CHAPTER_CTRL] Chapter not found: ${param}/${chapterParam}`);
         return res.status(404).render('errors/404', {
           title: '404 - Chapter Tidak Ditemukan',
           message: `Chapter "${chapterParam}" tidak ditemukan untuk komik "${param}".`
@@ -115,8 +111,7 @@ const ChapterController = {
         // Fetch navigation (prev/next chapter)
         navigation = await ChapterModel.getNavigation(chapter.komik_id, chapter.id);
         
-        logger.debug(`[CHAPTER_CTRL] Found ${images.length} images for "${chapter.chapter_label}"`);
-        logger.info(`Chapter reader: "${chapter.chapter_label}" - ${images.length} pages`);
+        logger.info(`[CHAPTER_CTRL] Chapter reader: "${chapter.chapter_label}" - ${images.length} pages`);
         
         // Cache the data
         // Use 24 hour TTL for published chapters (immutable)
@@ -154,8 +149,7 @@ const ChapterController = {
       // This runs asynchronously - we don't wait for it to complete
       // to avoid slowing down page load
       if (req.user) {
-        logger.debug(`[CHAPTER_CTRL] User "${req.user.username}" reading ${param}/${chapterParam}`);
-        logger.info(`User "${req.user.username}" reading: ${param}/${chapterParam}`);
+        logger.info(`[CHAPTER_CTRL] User "${req.user.username}" reading: ${param}/${chapterParam}`);
         
         // Save reading progress in background (don't await)
         HistoryController.saveProgress(
@@ -173,19 +167,16 @@ const ChapterController = {
         ).catch(err => {
           // Log error but don't fail the request
           logger.error(`[CHAPTER_CTRL] Failed to save reading history: ${err.message}`);
-          logger.error(`Failed to save reading history: ${err.message}`);
         });
 
         // Mark chapter as read in background (don't await)
         ReadChapter.markAsRead(req.user._id, chapter.id, chapter.komik_id)
           .then(() => {
-            logger.debug(`[CHAPTER_CTRL] Marked chapter ${chapter.id} as read for user ${req.user.username}`);
-            logger.info(`Chapter ${chapter.id} marked as read for user ${req.user._id}`);
+            logger.info(`[CHAPTER_CTRL] Chapter ${chapter.id} marked as read for user ${req.user._id}`);
           })
           .catch(err => {
             // Log error but don't fail the request
             logger.error(`[CHAPTER_CTRL] Failed to mark chapter as read: ${err.message}`);
-            logger.error(`Failed to mark chapter as read: ${err.message}`);
           });
       }
       
@@ -224,7 +215,6 @@ const ChapterController = {
       
     } catch (error) {
       logger.error(`[CHAPTER_CTRL] readChapterPage() - Error: ${error.message}`);
-      logger.error(`Chapter reader error: ${error.message}`);
       next(error);
     }
   },
@@ -264,8 +254,7 @@ const ChapterController = {
   async readChapterAPI(req, res) {
     const { param, chapterParam } = req.params;
     
-    logger.debug(`[CHAPTER_CTRL] readChapterAPI() - ${param}/${chapterParam}`);
-    logger.info(`API: Chapter requested: ${param}/${chapterParam}`);
+    logger.info(`[CHAPTER_CTRL] API: Chapter requested: ${param}/${chapterParam}`);
     
     try {
       // Validate parameters
@@ -296,8 +285,7 @@ const ChapterController = {
             ChapterModel.getNavigation(chapter.komik_id, chapter.id)
           ]);
           
-          logger.debug(`[CHAPTER_CTRL] API: Found ${images.length} images`);
-          logger.info(`API: Chapter "${chapter.chapter_label}" - ${images.length} pages`);
+          logger.info(`[CHAPTER_CTRL] API: Chapter "${chapter.chapter_label}" - ${images.length} pages`);
           
           // Prefetch adjacent chapters
           ChapterController.prefetchAdjacentChapters(param, navigation);
@@ -310,8 +298,7 @@ const ChapterController = {
       
       // Handle not found
       if (!data || !data.chapter) {
-        logger.debug(`[CHAPTER_CTRL] API: Chapter not found: ${param}/${chapterParam}`);
-        logger.warn(`API: Chapter not found: ${param}/${chapterParam}`);
+        logger.warn(`[CHAPTER_CTRL] API: Chapter not found: ${param}/${chapterParam}`);
         return notFound(res, 'Chapter not found');
       }
       
@@ -350,7 +337,6 @@ const ChapterController = {
       
     } catch (error) {
       logger.error(`[CHAPTER_CTRL] readChapterAPI() - Error: ${error.message}`);
-      logger.error(`API: Chapter error: ${error.message}`);
       return serverError(res, 'Failed to retrieve chapter');
     }
   },
@@ -369,8 +355,7 @@ const ChapterController = {
   async getImagesAPI(req, res) {
     const { param, chapterParam } = req.params;
     
-    logger.debug(`[CHAPTER_CTRL] getImagesAPI() - ${param}/${chapterParam}`);
-    logger.info(`API: Images requested: ${param}/${chapterParam}`);
+    logger.info(`[CHAPTER_CTRL] API: Images requested: ${param}/${chapterParam}`);
     
     try {
       // Validate parameters
@@ -401,8 +386,7 @@ const ChapterController = {
         images = await ImageModel.findByChapterId(chapter.id);
       }
       
-      logger.debug(`[CHAPTER_CTRL] API: Found ${images.length} images`);
-      logger.info(`API: Images for ${chapterParam}: ${images.length}`);
+      logger.info(`[CHAPTER_CTRL] API: Images for ${chapterParam}: ${images.length}`);
       
       return ok(res, 'Images retrieved successfully', {
         chapterParam,
@@ -415,7 +399,6 @@ const ChapterController = {
       
     } catch (error) {
       logger.error(`[CHAPTER_CTRL] getImagesAPI() - Error: ${error.message}`);
-      logger.error(`API: Images error: ${error.message}`);
       return serverError(res, 'Failed to retrieve images');
     }
   },
@@ -466,13 +449,11 @@ const ChapterController = {
           ]);
           
           cacheService.set(cacheKey, { chapter, images, navigation: nav }, 'cold', 86400);
-          logger.debug(`[CHAPTER_CTRL] Prefetched: ${comicParam}/${chapterParam} (${images.length} images)`);
-          logger.info(`Prefetched chapter: ${comicParam}/${chapterParam}`);
+          logger.info(`[CHAPTER_CTRL] Prefetched chapter: ${comicParam}/${chapterParam} (${images.length} images)`);
         }
       } catch (error) {
         // Silent fail - prefetching is not critical
         logger.error(`[CHAPTER_CTRL] Prefetch error: ${error.message}`);
-        logger.error(`Prefetch error: ${error.message}`);
       }
     });
   },
@@ -487,8 +468,7 @@ const ChapterController = {
    */
   invalidateChapterCache(comicParam, chapterParam) {
     const count = cacheService.invalidateChapter(comicParam, chapterParam);
-    logger.debug(`[CHAPTER_CTRL] Invalidated cache for ${comicParam}/${chapterParam} (${count} entries)`);
-    logger.info(`Cache invalidated: ${comicParam}/${chapterParam}`);
+    logger.info(`[CHAPTER_CTRL] Cache invalidated: ${comicParam}/${chapterParam} (${count} entries)`);
     return count;
   }
 };

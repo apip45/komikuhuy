@@ -270,35 +270,20 @@ const BookmarkController = {
     const { comicParam } = req.params;
     const userId = req.user._id;
     
-    logger.debug('[Bookmark API] ===== ADD BOOKMARK REQUEST =====');
-    logger.debug('[Bookmark API] Comic param:', comicParam);
-    logger.debug('[Bookmark API] User ID:', userId);
-    
     try {
-      // Check if comic exists in MySQL
-      logger.debug('[Bookmark API] Checking comic in MySQL...');
+      logger.debug(`[Bookmark API] Add request: ${comicParam} by user ${userId}`);
       const comic = await ComicModel.findByParam(comicParam);
-      logger.debug('[Bookmark API] Comic found:', comic ? comic.title : 'NOT FOUND');
-      
       if (!comic) {
         logger.warn(`[Bookmark API] Comic not found: ${comicParam}`);
-        logger.debug('[Bookmark API] Returning 404 - Comic not found');
         return notFound(res, 'Comic not found');
       }
       
-      // Check if already bookmarked
-      logger.debug('[Bookmark API] Checking if already bookmarked...');
       const isBookmarked = await Bookmark.isBookmarked(userId, comicParam);
-      logger.debug('[Bookmark API] Already bookmarked?', isBookmarked);
-      
       if (isBookmarked) {
         logger.info(`[Bookmark API] Already bookmarked: ${comicParam}`);
-        logger.debug('[Bookmark API] Returning 409 - Already bookmarked');
         return conflict(res, 'Already bookmarked');
       }
       
-      // Create bookmark
-      logger.debug('[Bookmark API] Creating bookmark in MongoDB...');
       const bookmarkData = {
         userId,
         comicParam: comicParam.toLowerCase(),
@@ -309,11 +294,8 @@ const BookmarkController = {
           genres: Array.isArray(comic.genres) ? comic.genres : []
         }
       };
-      logger.debug('[Bookmark API] Bookmark data:', JSON.stringify(bookmarkData, null, 2));
       
       const bookmark = await Bookmark.create(bookmarkData);
-      logger.debug('[Bookmark API] Bookmark created successfully:', bookmark._id);
-      
       logger.info(`[Bookmark API] Added: ${comicParam} by user ${userId}`);
       
       return created(res, 'Bookmark added successfully', {
@@ -329,15 +311,7 @@ const BookmarkController = {
       });
       
     } catch (error) {
-      logger.error('[Bookmark API] ===== ERROR CAUGHT =====');
-      logger.error('[Bookmark API] Error message:', error.message);
-      logger.error('[Bookmark API] Error stack:', error.stack);
-      logger.error('[Bookmark API] Error name:', error.name);
-      logger.error('[Bookmark API] Full error:', error);
-      
-      logger.error(`[Bookmark API] Error adding: ${error.message}`);
-      logger.error(`[Bookmark API] Stack: ${error.stack}`);
-      
+      logger.error(`[Bookmark API] Error adding ${comicParam}: ${error.message}`, { stack: error.stack });
       return serverError(res, 'Failed to add bookmark');
     }
   },

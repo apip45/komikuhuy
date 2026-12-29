@@ -93,7 +93,6 @@ const ChapterModel = {
     const startTime = Date.now();
     
     logger.debug(`[CHAPTER_MODEL] findByComicId() - Fetching chapters for comic ID: ${comicId}`, { comicId, order });
-    logger.debug(`Chapter.findByComicId: comicId=${comicId}`);
     
     try {
       // SQL: Get all chapters for a comic (sorted by chapter number in JS)
@@ -114,14 +113,12 @@ const ChapterModel = {
       const sorted = sortChaptersByNumber(results, order);
       const duration = Date.now() - startTime;
       
-      logger.debug(`[CHAPTER_MODEL] findByComicId() - Found ${sorted.length} chapters (${duration}ms)`);
-      logger.info(`Chapter.findByComicId: ${sorted.length} chapters in ${duration}ms`);
+      logger.info(`[CHAPTER_MODEL] findByComicId() - Found ${sorted.length} chapters (${duration}ms)`);
       
       return sorted;
       
     } catch (error) {
       logger.error(`[CHAPTER_MODEL] findByComicId() - Error: ${error.message}`);
-      logger.error(`Chapter.findByComicId error: ${error.message}`);
       throw error;
     }
   },
@@ -146,7 +143,6 @@ const ChapterModel = {
     const startTime = Date.now();
     
     logger.debug(`[CHAPTER_MODEL] findByParams() - Looking for: ${comicParam}/${chapterParam}`);
-    logger.debug(`Chapter.findByParams: comic="${comicParam}", chapter="${chapterParam}"`);
     
     try {
       // SQL: Join chapter with komik to validate both exist
@@ -172,20 +168,17 @@ const ChapterModel = {
       const duration = Date.now() - startTime;
       
       if (results.length === 0) {
-        logger.debug(`[CHAPTER_MODEL] findByParams() - Not found: ${comicParam}/${chapterParam} (${duration}ms)`);
-        logger.warn(`Chapter.findByParams: not found - ${comicParam}/${chapterParam}`);
+        logger.warn(`[CHAPTER_MODEL] findByParams() - Not found: ${comicParam}/${chapterParam} (${duration}ms)`);
         return null;
       }
       
       const chapter = results[0];
-      logger.debug(`[CHAPTER_MODEL] findByParams() - Found: "${chapter.chapter_label}" (${duration}ms)`);
-      logger.info(`Chapter.findByParams: found "${chapter.chapter_label}" in ${duration}ms`);
+      logger.info(`[CHAPTER_MODEL] findByParams() - Found: "${chapter.chapter_label}" (${duration}ms)`);
       
       return chapter;
       
     } catch (error) {
       logger.error(`[CHAPTER_MODEL] findByParams() - Error: ${error.message}`);
-      logger.error(`Chapter.findByParams error: ${error.message}`);
       throw error;
     }
   },
@@ -205,7 +198,6 @@ const ChapterModel = {
     const startTime = Date.now();
     
     logger.debug(`[CHAPTER_MODEL] findById() - Looking for chapter ID: ${id}`);
-    logger.debug(`Chapter.findById: id=${id}`);
     
     try {
       const sql = `
@@ -225,19 +217,16 @@ const ChapterModel = {
       const duration = Date.now() - startTime;
       
       if (results.length === 0) {
-        logger.debug(`[CHAPTER_MODEL] findById() - Chapter ID ${id} not found (${duration}ms)`);
-        logger.warn(`Chapter.findById: not found - id=${id}`);
+        logger.warn(`[CHAPTER_MODEL] findById() - Chapter ID ${id} not found (${duration}ms)`);
         return null;
       }
       
-      logger.debug(`[CHAPTER_MODEL] findById() - Found chapter ID ${id} (${duration}ms)`);
-      logger.info(`Chapter.findById: found id=${id} in ${duration}ms`);
+      logger.info(`[CHAPTER_MODEL] findById() - Found chapter ID ${id} (${duration}ms)`);
       
       return results[0];
       
     } catch (error) {
       logger.error(`[CHAPTER_MODEL] findById() - Error: ${error.message}`);
-      logger.error(`Chapter.findById error: ${error.message}`);
       throw error;
     }
   },
@@ -256,7 +245,6 @@ const ChapterModel = {
     const startTime = Date.now();
     
     logger.debug(`[CHAPTER_MODEL] getNavigation() - Comic: ${comicId}, Current: ${currentChapterId}`);
-    logger.debug(`Chapter.getNavigation: comicId=${comicId}, chapterId=${currentChapterId}`);
     
     try {
       // Get ALL chapters for this comic
@@ -289,14 +277,12 @@ const ChapterModel = {
       
       const duration = Date.now() - startTime;
       
-      logger.debug(`[CHAPTER_MODEL] getNavigation() - Prev: ${prev ? prev.param : 'none'}, Next: ${next ? next.param : 'none'} (${duration}ms)`);
-      logger.info(`Chapter.getNavigation: prev=${prev?.param || 'none'}, next=${next?.param || 'none'} in ${duration}ms`);
+      logger.info(`[CHAPTER_MODEL] getNavigation() - Prev: ${prev ? prev.param : 'none'}, Next: ${next ? next.param : 'none'} (${duration}ms)`);
       
       return { prev, next };
       
     } catch (error) {
       logger.error(`[CHAPTER_MODEL] getNavigation() - Error: ${error.message}`);
-      logger.error(`Chapter.getNavigation error: ${error.message}`);
       throw error;
     }
   },
@@ -316,7 +302,6 @@ const ChapterModel = {
     const startTime = Date.now();
     
     logger.debug(`[CHAPTER_MODEL] countByComicId() - Counting chapters for comic ID: ${comicId}`);
-    logger.debug(`Chapter.countByComicId: comicId=${comicId}`);
     
     try {
       const sql = `SELECT COUNT(*) as total FROM chapter WHERE komik_id = ?`;
@@ -324,14 +309,12 @@ const ChapterModel = {
       const duration = Date.now() - startTime;
       
       const total = results[0].total;
-      logger.debug(`[CHAPTER_MODEL] countByComicId() - Total: ${total} chapters (${duration}ms)`);
-      logger.info(`Chapter.countByComicId: ${total} chapters in ${duration}ms`);
+      logger.info(`[CHAPTER_MODEL] countByComicId() - Total: ${total} chapters (${duration}ms)`);
       
       return total;
       
     } catch (error) {
       logger.error(`[CHAPTER_MODEL] countByComicId() - Error: ${error.message}`);
-      logger.error(`Chapter.countByComicId error: ${error.message}`);
       throw error;
     }
   },
@@ -351,7 +334,6 @@ const ChapterModel = {
     const startTime = Date.now();
     
     logger.debug(`[CHAPTER_MODEL] getFirstChapter() - Getting first chapter for comic ID: ${comicId}`);
-    logger.debug(`Chapter.getFirstChapter: comicId=${comicId}`);
     
     try {
       const sql = `
@@ -365,21 +347,18 @@ const ChapterModel = {
       const duration = Date.now() - startTime;
       
       if (results.length === 0) {
-        logger.debug(`[CHAPTER_MODEL] getFirstChapter() - No chapters found (${duration}ms)`);
-        logger.warn(`Chapter.getFirstChapter: no chapters for comicId=${comicId}`);
+        logger.warn(`[CHAPTER_MODEL] getFirstChapter() - No chapters found for comicId=${comicId} (${duration}ms)`);
         return null;
       }
       
       const firstChapter = sortChaptersByNumber(results, 'asc')[0] || null;
       
-      logger.debug(`[CHAPTER_MODEL] getFirstChapter() - Found: ${firstChapter.param} (${duration}ms)`);
-      logger.info(`Chapter.getFirstChapter: ${firstChapter.param} in ${duration}ms`);
+      logger.info(`[CHAPTER_MODEL] getFirstChapter() - Found: ${firstChapter.param} (${duration}ms)`);
       
       return firstChapter;
       
     } catch (error) {
       logger.error(`[CHAPTER_MODEL] getFirstChapter() - Error: ${error.message}`);
-      logger.error(`Chapter.getFirstChapter error: ${error.message}`);
       throw error;
     }
   }

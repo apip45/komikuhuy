@@ -46,7 +46,6 @@ const ImageModel = {
     const startTime = Date.now();
     
     logger.debug(`[IMAGE_MODEL] findByChapterId() - Fetching images for chapter ID: ${chapterId}`);
-    logger.debug(`Image.findByChapterId: chapterId=${chapterId}`);
     
     try {
       // SQL: Get all images for a chapter in page order
@@ -65,20 +64,17 @@ const ImageModel = {
       const results = await query(sql, [chapterId]);
       const duration = Date.now() - startTime;
       
-      logger.debug(`[IMAGE_MODEL] findByChapterId() - Found ${results.length} images (${duration}ms)`);
-      logger.info(`Image.findByChapterId: ${results.length} images in ${duration}ms`);
+      logger.info(`[IMAGE_MODEL] findByChapterId() - Found ${results.length} images (${duration}ms)`);
       
       // Log warning if no images found (might indicate data issue)
       if (results.length === 0) {
         logger.warn(`[IMAGE_MODEL] findByChapterId() - No images found for chapter ${chapterId}`);
-        logger.warn(`Image.findByChapterId: no images for chapterId=${chapterId}`);
       }
       
       return results;
       
     } catch (error) {
       logger.error(`[IMAGE_MODEL] findByChapterId() - Error: ${error.message}`);
-      logger.error(`Image.findByChapterId error: ${error.message}`);
       throw error;
     }
   },
@@ -98,7 +94,6 @@ const ImageModel = {
     const startTime = Date.now();
     
     logger.debug(`[IMAGE_MODEL] countByChapterId() - Counting images for chapter ID: ${chapterId}`);
-    logger.debug(`Image.countByChapterId: chapterId=${chapterId}`);
     
     try {
       const sql = `SELECT COUNT(*) as total FROM image WHERE chapter_id = ?`;
@@ -106,14 +101,12 @@ const ImageModel = {
       const duration = Date.now() - startTime;
       
       const total = results[0].total;
-      logger.debug(`[IMAGE_MODEL] countByChapterId() - Total: ${total} images (${duration}ms)`);
-      logger.info(`Image.countByChapterId: ${total} images in ${duration}ms`);
+      logger.info(`[IMAGE_MODEL] countByChapterId() - Total: ${total} images (${duration}ms)`);
       
       return total;
       
     } catch (error) {
       logger.error(`[IMAGE_MODEL] countByChapterId() - Error: ${error.message}`);
-      logger.error(`Image.countByChapterId error: ${error.message}`);
       throw error;
     }
   },
@@ -134,7 +127,6 @@ const ImageModel = {
     const startTime = Date.now();
     
     logger.debug(`[IMAGE_MODEL] findByChapterAndPage() - Chapter: ${chapterId}, Page: ${pageNumber}`);
-    logger.debug(`Image.findByChapterAndPage: chapterId=${chapterId}, page=${pageNumber}`);
     
     try {
       const sql = `
@@ -148,19 +140,16 @@ const ImageModel = {
       const duration = Date.now() - startTime;
       
       if (results.length === 0) {
-        logger.debug(`[IMAGE_MODEL] findByChapterAndPage() - Not found (${duration}ms)`);
-        logger.warn(`Image.findByChapterAndPage: not found - chapter=${chapterId}, page=${pageNumber}`);
+        logger.warn(`[IMAGE_MODEL] findByChapterAndPage() - Not found (${duration}ms)`);
         return null;
       }
       
-      logger.debug(`[IMAGE_MODEL] findByChapterAndPage() - Found image (${duration}ms)`);
-      logger.info(`Image.findByChapterAndPage: found in ${duration}ms`);
+      logger.info(`[IMAGE_MODEL] findByChapterAndPage() - Found image (${duration}ms)`);
       
       return results[0];
       
     } catch (error) {
       logger.error(`[IMAGE_MODEL] findByChapterAndPage() - Error: ${error.message}`);
-      logger.error(`Image.findByChapterAndPage error: ${error.message}`);
       throw error;
     }
   },
@@ -181,7 +170,6 @@ const ImageModel = {
     const startTime = Date.now();
     
     logger.debug(`[IMAGE_MODEL] getPageRange() - Getting page range for chapter ID: ${chapterId}`);
-    logger.debug(`Image.getPageRange: chapterId=${chapterId}`);
     
     try {
       const sql = `
@@ -200,14 +188,12 @@ const ImageModel = {
         last: results[0].last_page || 0
       };
       
-      logger.debug(`[IMAGE_MODEL] getPageRange() - Pages ${range.first}-${range.last} (${duration}ms)`);
-      logger.info(`Image.getPageRange: ${range.first}-${range.last} in ${duration}ms`);
+      logger.info(`[IMAGE_MODEL] getPageRange() - Pages ${range.first}-${range.last} (${duration}ms)`);
       
       return range;
       
     } catch (error) {
       logger.error(`[IMAGE_MODEL] getPageRange() - Error: ${error.message}`);
-      logger.error(`Image.getPageRange error: ${error.message}`);
       throw error;
     }
   }
