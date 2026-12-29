@@ -21,7 +21,7 @@
 
 const NodeCache = require('node-cache');
 const EventEmitter = require('events');
-const logger = require('./logger');
+const logger = require('../utils/smartLogger');
 
 class CacheManager extends EventEmitter {
     constructor() {

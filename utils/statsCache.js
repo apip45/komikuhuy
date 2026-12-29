@@ -5,7 +5,7 @@
  * Uses approximate counts for large tables (image table)
  */
 
-const logger = require('../config/logger');
+const logger = require('./smartLogger');
 
 class StatsCache {
   constructor() {

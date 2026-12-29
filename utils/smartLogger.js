@@ -1,270 +1,191 @@
 /**
  * ===========================================
- * AF-Komik V2 - Smart Logger (Centralized)
+ * AF-Komik V2 - Smart Logger (Pino Adapter)
  * ===========================================
- * 
- * Centralized logging dengan conditional console output:
- * - Production: ONLY winston logger (no console.log overhead)
- * - Development: console.log + winston logger (easy debugging)
- * 
- * Benefits:
- * ✅ 50% I/O reduction di production
- * ✅ 25MB memory saving
- * ✅ Maintain development convenience
- * ✅ Single point of control
- * 
- * Error Handling:
- * ✅ Graceful degradation jika winston fails
- * ✅ Safe handling untuk circular references
- * ✅ Null/undefined parameter handling
+ *
+ * Backward-compatible wrapper around the centralized Pino logger.
+ * Preserves existing logger.info(message, meta) signatures across all
+ * controllers, services, and models while routing through Pino with:
+ * - Zero duplicate console logging (single pino-pretty target in dev)
+ * - Automatic AsyncLocalStorage reqId/userId context via mixin
+ * - Native sensitive-field redaction
+ * - Dedicated security/audit logging via logger.audit(event, meta)
  */
 
-let baseLogger;
+let baseLogger = null;
+let auditLogger = null;
+let flushLogs = async () => {};
+let configMeta = {
+  engine: 'pino',
+  environment: process.env.NODE_ENV || 'development',
+  isDevelopment: (process.env.NODE_ENV || 'development') !== 'production',
+  isProduction: process.env.NODE_ENV === 'production',
+  level: process.env.LOG_LEVEL || 'info',
+  logsDir: process.env.LOG_DIR || 'logs',
+  maxSize: process.env.LOG_MAX_SIZE || '10m',
+  retentionDays: parseInt(process.env.LOG_RETENTION_DAYS, 10) || 14,
+  errorRetentionDays: parseInt(process.env.LOG_ERROR_RETENTION_DAYS, 10) || 30
+};
 let loggerInitialized = false;
 
-// Try to initialize winston logger with error handling
 try {
-  baseLogger = require('../config/logger');
-  loggerInitialized = true;
+  const loggerConfig = require('../config/logger');
+  baseLogger = loggerConfig.logger;
+  auditLogger = loggerConfig.auditLogger;
+  flushLogs = loggerConfig.flushLogs;
+  configMeta = loggerConfig.configMeta;
+  loggerInitialized = Boolean(baseLogger);
 } catch (error) {
-  console.error('[SMART_LOGGER] Failed to initialize winston logger:', error.message);
-  console.error('[SMART_LOGGER] Falling back to console-only logging');
+  console.error('[SMART_LOGGER] Failed to initialize Pino logger:', error.message);
   loggerInitialized = false;
 }
 
-// Check environment
-const isDevelopment = process.env.NODE_ENV !== 'production';
-const isProduction = process.env.NODE_ENV === 'production';
+/**
+ * Normalize legacy (message, meta) arguments into Pino's (mergingObj, msg) pair.
+ *
+ * @param {*} message
+ * @param {*} meta
+ * @returns {{ mergingObj: Object, safeMessage: string }}
+ */
+const normalizeLogArgs = (message, meta) => {
+  let mergingObj = {};
+  let safeMessage;
 
-// Console logging control
-const CONSOLE_ENABLED = {
-  debug: isDevelopment,     // Console debug ONLY in development
-  info: isDevelopment,      // Console info ONLY in development
-  warn: true,               // Console warn ALWAYS (important!)
-  error: true               // Console error ALWAYS (critical!)
+  if (message instanceof Error) {
+    mergingObj = { err: message };
+    safeMessage = message.message || message.name || 'Error';
+    if (meta && typeof meta === 'object' && !Array.isArray(meta)) {
+      mergingObj = { ...meta, err: message };
+    } else if (meta !== undefined && meta !== null) {
+      mergingObj.detail = meta;
+    }
+    return { mergingObj, safeMessage };
+  }
+
+  safeMessage = message == null
+    ? '[No message]'
+    : (typeof message === 'string' ? message : String(message));
+
+  if (meta instanceof Error) {
+    mergingObj = { err: meta };
+  } else if (meta && typeof meta === 'object' && !Array.isArray(meta)) {
+    mergingObj = meta;
+  } else if (meta !== undefined && meta !== null) {
+    mergingObj = { detail: meta };
+  }
+
+  return { mergingObj, safeMessage };
 };
 
 /**
- * Safe JSON stringify with circular reference handling
- * @param {*} obj - Object to stringify
- * @param {number} maxLength - Maximum string length (default: 500)
- * @returns {string} - Stringified object or error message
+ * Fallback writer used only if Pino initialization failed.
  */
-const safeStringify = (obj, maxLength = 500) => {
-  if (!obj || typeof obj !== 'object') {
-    return '';
-  }
-  
+const writeFallback = (level, safeMessage, mergingObj) => {
+  const method = (level === 'error' || level === 'fatal')
+    ? 'error'
+    : (level === 'warn' ? 'warn' : 'log');
   try {
-    // Handle circular references
-    const seen = new WeakSet();
-    const result = JSON.stringify(obj, (key, value) => {
-      if (typeof value === 'object' && value !== null) {
-        if (seen.has(value)) {
-          return '[Circular]';
-        }
-        seen.add(value);
-      }
-      return value;
-    });
-    
-    // Truncate if too long
-    if (result.length > maxLength) {
-      return result.substring(0, maxLength) + '...[truncated]';
-    }
-    
-    return result;
+    console[method](`[${level.toUpperCase()}] ${safeMessage}`, mergingObj);
+  } catch (e) {
+    console[method](`[${level.toUpperCase()}] ${safeMessage}`);
+  }
+};
+
+/**
+ * Emit a log record through Pino (exact 2-arg call prevents printf parsing).
+ */
+const emit = (target, level, bindings, message, meta) => {
+  const { mergingObj, safeMessage } = normalizeLogArgs(message, meta);
+  const payload = bindings ? { ...bindings, ...mergingObj } : mergingObj;
+
+  if (!loggerInitialized || !target || typeof target[level] !== 'function') {
+    writeFallback(level, safeMessage, payload);
+    return;
+  }
+
+  try {
+    target[level](payload, safeMessage);
   } catch (error) {
-    return '[Stringify Error]';
+    writeFallback(level, safeMessage, payload);
   }
 };
 
-/**
- * Format console message with timestamp and color
- * Safe handling untuk null/undefined parameters
- */
-const formatConsoleMessage = (level, message, meta) => {
-  try {
-    const timestamp = new Date().toISOString().replace('T', ' ').substring(0, 19);
-    
-    // Safe meta handling
-    let metaStr = '';
-    if (meta && typeof meta === 'object' && Object.keys(meta).length > 0) {
-      metaStr = ' ' + safeStringify(meta);
-    }
-    
-    // Color codes (for terminal output)
-    const colors = {
-      debug: '\x1b[36m',   // Cyan
-      info: '\x1b[32m',    // Green
-      warn: '\x1b[33m',    // Yellow
-      error: '\x1b[31m',   // Red
-      reset: '\x1b[0m'
+const createAdapter = (targetLogger, bindings = null) => ({
+  debug(message, meta) {
+    emit(targetLogger, 'debug', bindings, message, meta);
+  },
+
+  info(message, meta) {
+    emit(targetLogger, 'info', bindings, message, meta);
+  },
+
+  warn(message, meta) {
+    emit(targetLogger, 'warn', bindings, message, meta);
+  },
+
+  error(message, meta) {
+    emit(targetLogger, 'error', bindings, message, meta);
+  },
+
+  fatal(message, meta) {
+    emit(targetLogger, 'fatal', bindings, message, meta);
+  },
+
+  http(message, meta) {
+    const httpBindings = bindings ? { ...bindings, category: 'http' } : { category: 'http' };
+    emit(targetLogger, 'info', httpBindings, message, meta);
+  },
+
+  audit(event, meta = {}) {
+    const eventName = event == null ? 'unknown_event' : String(event);
+    const metaObj = (meta && typeof meta === 'object' && !Array.isArray(meta))
+      ? meta
+      : (meta != null ? { detail: meta } : {});
+    const payload = {
+      ...(bindings || {}),
+      category: 'audit',
+      event: eventName,
+      ...metaObj
     };
-    
-    const color = colors[level] || '';
-    const reset = colors.reset;
-    
-    // Safe message handling
-    const safeMessage = message != null ? String(message) : '[No message]';
-    
-    return `${color}[${level.toUpperCase()}]${reset} ${timestamp} - ${safeMessage}${metaStr}`;
-  } catch (error) {
-    // Fallback if formatting fails
-    return `[${level.toUpperCase()}] ${message}`;
-  }
-};
 
-/**
- * Safe call to winston logger with error handling
- * Falls back to console-only if winston fails
- */
-const safeLogToWinston = (level, message, meta) => {
-  if (!loggerInitialized || !baseLogger) {
-    return; // Skip winston if not initialized
-  }
-  
-  try {
-    // Ensure meta is an object
-    const safeMeta = meta && typeof meta === 'object' ? meta : {};
-    
-    // Call appropriate winston method
-    if (typeof baseLogger[level] === 'function') {
-      baseLogger[level](message, safeMeta);
+    if (!loggerInitialized || !auditLogger) {
+      writeFallback('info', eventName, payload);
+      return;
     }
-  } catch (error) {
-    // If winston fails, log to console as fallback
-    console.error(`[SMART_LOGGER] Winston ${level} failed:`, error.message);
-  }
-};
 
-/**
- * Smart Logger Object
- */
-const smartLogger = {
-  
-  /**
-   * Debug level logging
-   * - Production: winston only (NO console)
-   * - Development: console + winston
-   */
-  debug: (message, meta = {}) => {
     try {
-      if (CONSOLE_ENABLED.debug) {
-        console.log(formatConsoleMessage('debug', message, meta));
+      auditLogger.info(payload, eventName);
+      if (baseLogger) {
+        baseLogger.info(payload, eventName);
       }
-      safeLogToWinston('debug', message, meta);
     } catch (error) {
-      // Last resort: plain console
-      console.log('[DEBUG]', message);
+      writeFallback('info', eventName, payload);
     }
   },
-  
-  /**
-   * Info level logging
-   * - Production: winston only (NO console)
-   * - Development: console + winston
-   */
-  info: (message, meta = {}) => {
-    try {
-      if (CONSOLE_ENABLED.info) {
-        console.log(formatConsoleMessage('info', message, meta));
-      }
-      safeLogToWinston('info', message, meta);
-    } catch (error) {
-      console.log('[INFO]', message);
-    }
+
+  child(childBindings = {}) {
+    const merged = bindings ? { ...bindings, ...childBindings } : { ...childBindings };
+    return createAdapter(targetLogger, merged);
   },
-  
-  /**
-   * Warning level logging
-   * - Production: console + winston (warnings are important!)
-   * - Development: console + winston
-   */
-  warn: (message, meta = {}) => {
-    try {
-      if (CONSOLE_ENABLED.warn) {
-        console.warn(formatConsoleMessage('warn', message, meta));
-      }
-      safeLogToWinston('warn', message, meta);
-    } catch (error) {
-      console.warn('[WARN]', message);
-    }
+
+  flush() {
+    return flushLogs();
   },
-  
-  /**
-   * Error level logging
-   * - Production: console + winston (errors MUST be visible!)
-   * - Development: console + winston
-   */
-  error: (message, meta = {}) => {
-    try {
-      if (CONSOLE_ENABLED.error) {
-        console.error(formatConsoleMessage('error', message, meta));
-      }
-      safeLogToWinston('error', message, meta);
-    } catch (error) {
-      // Errors must always be visible
-      console.error('[ERROR]', message);
-    }
+
+  getConfig() {
+    return {
+      ...configMeta,
+      pinoEnabled: loggerInitialized
+    };
   },
-  
-  /**
-   * HTTP request logging
-   */
-  http: (message, meta = {}) => {
-    try {
-      if (isDevelopment) {
-        console.log(formatConsoleMessage('info', message, meta));
-      }
-      safeLogToWinston('http', message, meta);
-    } catch (error) {
-      if (isDevelopment) {
-        console.log('[HTTP]', message);
-      }
-    }
-  },
-  
-  /**
-   * Get logger configuration status
-   */
-  getConfig: () => ({
-    environment: process.env.NODE_ENV || 'development',
-    isDevelopment,
-    isProduction,
-    consoleEnabled: CONSOLE_ENABLED,
-    winstonEnabled: loggerInitialized
-  }),
-  
-  /**
-   * Check if logger is healthy
-   */
-  isHealthy: () => {
+
+  isHealthy() {
     return loggerInitialized && baseLogger != null;
-  }
-};
+  },
 
-// Show initialization info at startup (only in development, only once)
-let bannerShown = false;
-if (isDevelopment && !bannerShown) {
-  bannerShown = true;
-  
-  try {
-    console.log('\n' + '='.repeat(60));
-    console.log('🔧 Smart Logger Initialized');
-    console.log('Environment:', process.env.NODE_ENV || 'development');
-    console.log('Console Logging:', {
-      debug: CONSOLE_ENABLED.debug ? '✅ ON' : '❌ OFF',
-      info: CONSOLE_ENABLED.info ? '✅ ON' : '❌ OFF',
-      warn: CONSOLE_ENABLED.warn ? '✅ ON' : '❌ OFF',
-      error: CONSOLE_ENABLED.error ? '✅ ON' : '❌ OFF'
-    });
-    console.log('Winston Logger:', loggerInitialized ? '✅ ACTIVE' : '❌ FAILED (console-only fallback)');
-    console.log('File Logging:', loggerInitialized ? '✅ ENABLED' : '❌ DISABLED');
-    console.log('='.repeat(60) + '\n');
-  } catch (error) {
-    // Silently fail banner if there's an issue
-  }
-}
+  pino: targetLogger
+});
+
+const smartLogger = createAdapter(baseLogger);
 
 module.exports = smartLogger;
