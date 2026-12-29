@@ -688,4 +688,45 @@ Jika mengalami masalah:
 
 ---
 
+---
+
+## 🌐 Multi-Source: Shinigami
+
+Selain **Komiku.org** (default), scraper sekarang mendukung **Shinigami** (`SHINIGAMI_BASE_URL`, default `https://s2.shinigami.mx`) melalui API internal `https://api.shinigami.io/v1` menggunakan flag `--source shinigami`.
+
+### Migrasi Database
+Jalankan migrasi terbaru untuk menambahkan kolom `komik.source`, `komik.source_id`, dan `chapter.source_id` beserta index-nya:
+```bash
+npm run migrate
+```
+(Migrasi `database/migrations/003_add_source_columns.js` bersifat idempoten dan juga dicek otomatis oleh `scraper/config/db.js`.)
+
+### Environment Variables Opsional
+```env
+SHINIGAMI_BASE_URL=https://s2.shinigami.mx
+SHINIGAMI_API_URL=https://api.shinigami.io/v1
+SHINIGAMI_IMAGE_BASE_URL=https://delivery.shngm.id
+CF_CLEARANCE=
+SCRAPER_USER_AGENT=
+```
+
+### Perintah CLI Shinigami
+```bash
+# Dari root project
+node scraper/scrap-all.js --source shinigami [--resume|--reset|--end-page N|--skip-images|--dry-run]
+node scraper/scrap-latest.js --source shinigami [--pages N|--limit N|--skip-images|--dry-run]
+node scraper/scrap-single.js --source shinigami <uuid|url|slug|judul> [--skip-images|--skip-chapters|--dry-run]
+node scraper/fix-chapters.js --source shinigami [--comic <param>|--limit N|--skip-images|--dry-run]
+
+# Atau via npm script di folder scraper/
+npm run shinigami:full
+npm run shinigami:latest
+npm run shinigami:latest:test
+npm run shinigami:single -- <uuid-atau-judul>
+```
+
+> Progress file untuk Shinigami dipisahkan di `scraper/progress-full-shinigami.json`, sehingga tidak bentrok dengan `progress-full.json` milik Komiku. Slug komik yang bentrok antar sumber otomatis diberi suffix `-shinigami`.
+
+---
+
 *Scraper ini dibuat untuk keperluan pembelajaran dan pengembangan. Gunakan secara bertanggung jawab.*

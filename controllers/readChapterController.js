@@ -17,7 +17,7 @@
 const logger = require('../utils/smartLogger');
 const { ReadChapter } = require('../models/mongo');
 const ChapterModel = require('../models/mysql/chapter.model');
-const { successResponse, errorResponse, badRequest, unauthorized, serverError } = require('../utils/apiResponse');
+const { ok, badRequest, unauthorized, serverError } = require('../utils/apiResponse');
 
 /**
  * Read Chapter Controller
@@ -57,7 +57,7 @@ const ReadChapterController = {
       
       logger.info(`Chapter ${chapterId} marked as read by user ${req.user._id}`);
       
-      return successResponse(res, 'Chapter marked as read', {
+      return ok(res, 'Chapter marked as read', {
         readChapter: {
           chapterId: readChapter.chapterId,
           comicId: readChapter.comicId,
@@ -104,7 +104,7 @@ const ReadChapterController = {
       
       logger.info(`Chapter ${chapterId} unmarked as read by user ${req.user._id}`);
       
-      return successResponse(res, 'Chapter unmarked as read', {
+      return ok(res, 'Chapter unmarked as read', {
         chapterId
       });
       
@@ -127,7 +127,7 @@ const ReadChapterController = {
     try {
       // Check authentication
       if (!req.user) {
-        return successResponse(res, 'Read status retrieved', {
+        return ok(res, 'Read status retrieved', {
           isRead: false
         });
       }
@@ -142,7 +142,7 @@ const ReadChapterController = {
       // Check if chapter is read
       const isRead = await ReadChapter.isRead(req.user._id, parseInt(chapterId));
       
-      return successResponse(res, 'Read status retrieved', {
+      return ok(res, 'Read status retrieved', {
         chapterId: parseInt(chapterId),
         isRead
       });
@@ -166,7 +166,7 @@ const ReadChapterController = {
     try {
       // Check authentication
       if (!req.user) {
-        return successResponse(res, 'Read chapters retrieved', {
+        return ok(res, 'Read chapters retrieved', {
           readChapterIds: []
         });
       }
@@ -181,7 +181,7 @@ const ReadChapterController = {
       // Get read chapter IDs
       const readChapterIds = await ReadChapter.getReadChapterIds(req.user._id, parseInt(comicId));
       
-      return successResponse(res, 'Read chapters retrieved', {
+      return ok(res, 'Read chapters retrieved', {
         comicId: parseInt(comicId),
         readChapterIds,
         total: readChapterIds.length
@@ -212,7 +212,7 @@ const ReadChapterController = {
       // Get user stats
       const stats = await ReadChapter.getUserStats(req.user._id);
       
-      return successResponse(res, 'User statistics retrieved', stats);
+      return ok(res, 'User statistics retrieved', stats);
       
     } catch (error) {
       logger.error(`[READ_CHAPTER_CTRL] getUserStats() - Error: ${error.message}`);

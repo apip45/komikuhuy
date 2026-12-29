@@ -23,8 +23,7 @@ const express = require('express');
 const router = express.Router();
 
 // Middleware
-const { isAuthenticated } = require('../middlewares/isAuthenticated');
-const { isAdmin } = require('../middlewares/isAdmin');
+const { isAuthenticated, isAdmin } = require('../middlewares');
 
 // Controllers
 const { 
@@ -135,6 +134,24 @@ router.get('/scraper/progress', ScraperAdminController.getProgress.bind(ScraperA
 router.post('/scraper/reset-progress', ScraperAdminController.resetProgress.bind(ScraperAdminController));
 
 /**
+ * POST /admin/scraper/schedule
+ * Update periodic scraper schedule
+ */
+router.post('/scraper/schedule', ScraperAdminController.updateSchedule.bind(ScraperAdminController));
+
+/**
+ * POST /admin/scraper/schedule/toggle
+ * Quickly enable or pause periodic scraper schedule
+ */
+router.post('/scraper/schedule/toggle', ScraperAdminController.toggleSchedule.bind(ScraperAdminController));
+
+/**
+ * POST /admin/scraper/schedule/run-now
+ * Trigger periodic scraper immediately using saved schedule options
+ */
+router.post('/scraper/schedule/run-now', ScraperAdminController.runScheduleNow.bind(ScraperAdminController));
+
+/**
  * POST /admin/stats/refresh
  * Manually refresh statistics cache
  */
@@ -155,9 +172,15 @@ router.post('/stats/refresh', async (req, res) => {
 
 /**
  * GET /admin/logs
- * View scraper and system logs
+ * View system and scraper logs
  */
 router.get('/logs', ScraperAdminController.logsPage.bind(ScraperAdminController));
+
+/**
+ * GET /admin/logs/download
+ * Download active log file by allowlisted source
+ */
+router.get('/logs/download', ScraperAdminController.downloadLogs.bind(ScraperAdminController));
 
 // ===========================================
 // Cache Monitor Routes

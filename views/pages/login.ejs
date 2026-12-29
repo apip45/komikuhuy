@@ -46,6 +46,9 @@
     <!-- Login Form -->
     <div class="bg-dark-400 rounded-xl p-8 border border-dark-100">
       <form action="/login" method="POST" class="space-y-6">
+        <% if (typeof redirect !== 'undefined' && redirect) { %>
+        <input type="hidden" name="redirect" value="<%= redirect %>">
+        <% } %>
         
         <!-- Email/Username Field -->
         <div>

@@ -173,6 +173,13 @@ const UserAdminController = {
       }
       
       logger.info(`Admin ${req.session.userId} changed role of user ${id} to ${role}`);
+      logger.audit('admin.role_updated', {
+        adminId: String(req.session.userId),
+        targetUserId: String(id),
+        targetUsername: user.username,
+        newRole: role,
+        ip: req.ip || null
+      });
       
       // Check if it's an API or form request
       if (req.xhr || req.headers.accept?.includes('application/json')) {
@@ -228,6 +235,12 @@ const UserAdminController = {
       await user.save();
       
       logger.info(`Admin ${req.session.userId} reset password for user ${id}`);
+      logger.audit('admin.password_reset', {
+        adminId: String(req.session.userId),
+        targetUserId: String(id),
+        targetUsername: user.username,
+        ip: req.ip || null
+      });
       
       // Return temporary password (should be sent via email in production)
       if (req.xhr || req.headers.accept?.includes('application/json')) {
@@ -288,6 +301,14 @@ const UserAdminController = {
       
       const action = user.isActive ? 'enabled' : 'disabled';
       logger.info(`Admin ${req.session.userId} ${action} user ${id}`);
+      logger.audit('admin.user_status_toggled', {
+        adminId: String(req.session.userId),
+        targetUserId: String(id),
+        targetUsername: user.username,
+        isActive: user.isActive,
+        action,
+        ip: req.ip || null
+      });
       
       if (req.xhr || req.headers.accept?.includes('application/json')) {
         return res.json({

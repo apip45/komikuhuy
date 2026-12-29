@@ -20,10 +20,12 @@ const User = require('./User');
 const Bookmark = require('./Bookmark');
 const ReadingHistory = require('./ReadingHistory');
 const ReadChapter = require('./ReadChapter');
+const ScraperSchedule = require('./ScraperSchedule');
 
 module.exports = {
   User,
   Bookmark,
   ReadingHistory,
-  ReadChapter
+  ReadChapter,
+  ScraperSchedule
 };

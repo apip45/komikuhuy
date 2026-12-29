@@ -1,65 +1,13 @@
 /**
  * ===========================================
- * AF-Komik V2 - Admin Authorization Middleware
+ * AF-Komik V2 - Legacy Admin Middleware Shim
  * ===========================================
- * 
- * Middleware to verify admin privileges.
- * Protects admin-only routes and functionality.
- * 
- * Uses role-based access control with session data.
+ *
+ * Re-exports canonical role middlewares from ./role.middleware
+ * so any remaining imports verify req.user.role consistently.
  */
 
-const logger = require('../utils/smartLogger');
-
-/**
- * Check if user has admin privileges
- * Must be used AFTER isAuthenticated middleware
- * 
- * @param {Object} req - Express request object
- * @param {Object} res - Express response object
- * @param {Function} next - Express next middleware function
- */
-const isAdmin = (req, res, next) => {
-  // Check if user has admin role in session
-  // Must be used AFTER isAuthenticated middleware
-  if (req.session && req.session.userRole === 'admin') {
-    // User is admin, proceed to next middleware
-    logger.info(`Admin access granted for user ${req.session.userId}`);
-    return next();
-  }
-
-  // User is not admin
-  logger.warn(`Unauthorized admin access attempt by user ${req.session?.userId || 'unknown'}`);
-  
-  // Return 403 Forbidden
-  return res.status(403).render('errors/403', {
-    title: 'Access Denied',
-    layout: 'layouts/main',
-    message: 'You do not have permission to access this resource'
-  });
-};
-
-/**
- * Check if user has admin privileges for API routes
- * Returns JSON error instead of rendering error page
- * 
- * @param {Object} req - Express request object
- * @param {Object} res - Express response object
- * @param {Function} next - Express next middleware function
- */
-const isAdminAPI = (req, res, next) => {
-  // Check if user has admin role in session for API routes
-  if (req.session && req.session.userRole === 'admin') {
-    return next();
-  }
-
-  // Return forbidden error for API
-  return res.status(403).json({
-    success: false,
-    error: 'Admin privileges required',
-    code: 'FORBIDDEN'
-  });
-};
+const { isAdmin, isAdminAPI } = require('./role.middleware');
 
 module.exports = {
   isAdmin,

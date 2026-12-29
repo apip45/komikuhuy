@@ -21,9 +21,31 @@
 const logger = require('../utils/smartLogger');
 const ComicModel = require('../models/mysql/comic.model');
 const ChapterModel = require('../models/mysql/chapter.model');
-const { ReadChapter, Bookmark } = require('../models/mongo');
-const { successResponse, errorResponse, badRequest, serverError } = require('../utils/apiResponse');
+const { ReadChapter, Bookmark, ReadingHistory } = require('../models/mongo');
+const { ok, notFound, badRequest, serverError } = require('../utils/apiResponse');
 const { cacheService } = require('../services/cacheService');
+
+const ALLOWED_TYPES = ['manga', 'manhwa', 'manhua'];
+const ALLOWED_STATUSES = ['ongoing', 'completed', 'hiatus'];
+const ALLOWED_SORTS = ['latest', 'newest', 'title_asc', 'title_desc'];
+
+function parseComicFilters(query = {}) {
+  const keyword = typeof (query.search || query.q) === 'string'
+    ? (query.search || query.q).trim()
+    : '';
+  const genre = typeof query.genre === 'string' ? query.genre.trim() : '';
+  const rawType = typeof query.type === 'string' ? query.type.trim().toLowerCase() : '';
+  const rawStatus = typeof query.status === 'string' ? query.status.trim().toLowerCase() : '';
+  const rawSort = typeof query.sort === 'string' ? query.sort.trim().toLowerCase() : 'latest';
+
+  return {
+    keyword,
+    genre,
+    type: ALLOWED_TYPES.includes(rawType) ? rawType : '',
+    status: ALLOWED_STATUSES.includes(rawStatus) ? rawStatus : '',
+    sort: ALLOWED_SORTS.includes(rawSort) ? rawSort : 'latest'
+  };
+}
 
 /**
  * Comic controller with web and API handlers
@@ -51,8 +73,7 @@ const ComicController = {
    * @param {Function} next - Express next middleware
    */
   async listComicsPage(req, res, next) {
-    logger.debug('[COMIC_CTRL] listComicsPage() - Rendering comic list');
-    logger.info(`Comic list page requested`);
+    logger.info('[COMIC_CTRL] listComicsPage() - Comic list page requested');
     
     try {
       // Parse pagination parameters
@@ -61,10 +82,9 @@ const ComicController = {
       const offset = (page - 1) * limit;
       
       // Parse search and filter parameters
-      const keyword = req.query.search || req.query.q || '';
-      const genre = req.query.genre || '';
+      const { keyword, genre, type, status, sort } = parseComicFilters(req.query);
       
-      logger.debug(`[COMIC_CTRL] Params: page=${page}, keyword="${keyword}", genre="${genre}"`);
+      logger.debug(`[COMIC_CTRL] Params: page=${page}, keyword="${keyword}", genre="${genre}", type="${type}", status="${status}", sort="${sort}"`);
       
       // Fetch genres from cache (HOT tier, rarely changes)
       const allGenres = await cacheService.getOrFetch(
@@ -81,6 +101,9 @@ const ComicController = {
       const filters = {};
       if (keyword) filters.keyword = keyword;
       if (genre) filters.genre = genre;
+      if (type) filters.type = type;
+      if (status) filters.status = status;
+      if (sort && sort !== 'latest') filters.sort = sort;
       
       const cacheKey = cacheService.comicListKey(page, limit, filters);
       
@@ -88,13 +111,12 @@ const ComicController = {
       const cachedData = await cacheService.getOrFetch(
         cacheKey,
         async () => {
-          logger.debug(`[COMIC_CTRL] Cache MISS: ${cacheKey}`);
-          logger.info(`Comic list cache MISS - fetching from database`);
+          logger.info(`[COMIC_CTRL] Cache MISS: ${cacheKey}`);
           
           // Fetch comics with search and filter
           const [comics, total] = await Promise.all([
-            ComicModel.searchAndFilter({ keyword, genre, limit, offset }),
-            ComicModel.countSearchResults({ keyword, genre })
+            ComicModel.searchAndFilter({ keyword, genre, type, status, sort, limit, offset }),
+            ComicModel.countSearchResults({ keyword, genre, type, status })
           ]);
           
           return { comics, total };
@@ -108,8 +130,7 @@ const ComicController = {
       // Calculate pagination metadata
       const totalPages = Math.ceil(total / limit);
       
-      logger.debug(`[COMIC_CTRL] Found ${comics.length} comics (total: ${total})`);
-      logger.info(`Comic list: ${comics.length} of ${total} comics`);
+      logger.info(`[COMIC_CTRL] Comic list: ${comics.length} of ${total} comics`);
       
       // Get user from request (if logged in)
       const user = req.user ? req.user.getPublicProfile() : null;
@@ -123,7 +144,10 @@ const ComicController = {
         allGenres,
         search: {
           keyword,
-          genre
+          genre,
+          type,
+          status,
+          sort
         },
         pagination: {
           current: page,
@@ -137,7 +161,6 @@ const ComicController = {
       
     } catch (error) {
       logger.error(`[COMIC_CTRL] listComicsPage() - Error: ${error.message}`);
-      logger.error(`Comic list page error: ${error.message}`);
       next(error);
     }
   },
@@ -161,8 +184,7 @@ const ComicController = {
     const { param } = req.params;
     const { sort = 'desc' } = req.query; // Get sort parameter from query string, default to 'desc'
     
-    logger.debug(`[COMIC_CTRL] getComicDetailPage() - Comic: ${param}, sort: ${sort}`);
-    logger.info(`Comic detail page requested: ${param}, sort: ${sort}`);
+    logger.info(`[COMIC_CTRL] Comic detail page requested: ${param}, sort: ${sort}`);
     
     try {
       // Validate param
@@ -176,7 +198,7 @@ const ComicController = {
       
       // Try to get comic and chapters from cache
       const comicCacheKey = cacheService.comicKey(param);
-      const chaptersCacheKey = `comic:chapters:${param}`;
+      const chaptersCacheKey = cacheService.comicChaptersKey(param);
       
       let comic = cacheService.get(comicCacheKey, 'warm');
       let chapters = cacheService.get(chaptersCacheKey, 'warm');
@@ -188,8 +210,7 @@ const ComicController = {
         
         // Handle not found
         if (!comic) {
-          logger.debug(`[COMIC_CTRL] Comic not found: ${param}`);
-          logger.warn(`Comic not found: ${param}`);
+          logger.warn(`[COMIC_CTRL] Comic not found: ${param}`);
           return res.status(404).render('errors/404', {
             title: '404 - Komik Tidak Ditemukan',
             message: `Komik dengan param "${param}" tidak ditemukan.`
@@ -215,56 +236,34 @@ const ComicController = {
         logger.debug(`[COMIC_CTRL] Cache HIT: ${chaptersCacheKey} (${chapters.length} items)`);
       }
       
-      // Extract chapter number from label for proper sorting
-      // Supports formats like: "Chapter 1", "Chapter 1.1", "Chapter 1.5", etc.
-      const extractChapterNumber = (chapterLabel) => {
-        if (!chapterLabel) return 0;
-        // Match numbers including decimals (e.g., "Chapter 1.5" -> 1.5)
-        const match = chapterLabel.match(/(\d+(?:\.\d+)?)/);
-        return match ? parseFloat(match[1]) : 0;
-      };
-      
-      // Sort chapters by chapter number
-      chapters.sort((a, b) => {
-        const numA = extractChapterNumber(a.chapter_label);
-        const numB = extractChapterNumber(b.chapter_label);
-        
-        // Apply user's sort preference
-        if (sort === 'asc') {
-          return numA - numB; // Ascending: 1, 1.1, 1.2, 2, ...
-        } else {
-          return numB - numA; // Descending: 100, 99, 2, 1.2, 1.1, 1
-        }
-      });
+      // Sort a shallow copy so cached array (useClones: false) is never mutated in-place
+      const normalizedSort = sort === 'asc' ? 'asc' : 'desc';
+      const sortedChapters = ChapterModel.sortChaptersByNumber(chapters, normalizedSort);
       
       // First chapter should always be the one with lowest chapter number
-      const firstChapter = chapters.length > 0 ? chapters.reduce((min, ch) => {
-        const minNum = extractChapterNumber(min.chapter_label);
-        const chNum = extractChapterNumber(ch.chapter_label);
-        return chNum < minNum ? ch : min;
-      }, chapters[0]) : null;
+      const firstChapter = ChapterModel.sortChaptersByNumber(chapters, 'asc')[0] || null;
       
-      logger.debug(`[COMIC_CTRL] Found comic "${comic.title}" with ${chapters.length} chapters`);
-      logger.info(`Comic detail: "${comic.title}" - ${chapters.length} chapters`);
+      logger.info(`[COMIC_CTRL] Comic detail: "${comic.title}" - ${sortedChapters.length} chapters`);
       
       // Get user from request (if logged in)
       const user = req.user ? req.user.getPublicProfile() : null;
       
-      // Fetch read chapters and bookmark status for logged-in users
+      // Fetch read chapters, bookmark status, and last read chapter for logged-in users
       let readChapterIds = [];
       let isBookmarked = false;
+      let lastRead = null;
       
       if (req.user) {
         try {
-          [readChapterIds, isBookmarked] = await Promise.all([
+          [readChapterIds, isBookmarked, lastRead] = await Promise.all([
             ReadChapter.getReadChapterIds(req.user._id, comic.id),
-            Bookmark.isBookmarked(req.user._id, param)
+            Bookmark.isBookmarked(req.user._id, param),
+            ReadingHistory.getLastRead(req.user._id, param.toLowerCase())
           ]);
-          logger.debug(`[COMIC_CTRL] User has read ${readChapterIds.length} chapters, bookmarked: ${isBookmarked}`);
+          logger.debug(`[COMIC_CTRL] User has read ${readChapterIds.length} chapters, bookmarked: ${isBookmarked}, lastRead: ${lastRead?.chapterParam || 'none'}`);
         } catch (error) {
           logger.error(`[COMIC_CTRL] Failed to fetch read chapters or bookmark status: ${error.message}`);
-          logger.error(`Failed to fetch read chapters or bookmark status: ${error.message}`);
-          // Continue without read status (defaults remain: [], false)
+          // Continue without read status (defaults remain: [], false, null)
         }
       }
       
@@ -274,18 +273,18 @@ const ComicController = {
         currentPage: 'comics',
         user,
         comic,
-        chapters,
+        chapters: sortedChapters,
         firstChapter,
-        chapterCount: chapters.length,
+        lastRead,
+        chapterCount: sortedChapters.length,
         readChapterIds,
-        currentSort: sort,
+        currentSort: normalizedSort,
         isBookmarked,
         query: req.query
       });
       
     } catch (error) {
       logger.error(`[COMIC_CTRL] getComicDetailPage() - Error: ${error.message}`);
-      logger.error(`Comic detail page error: ${error.message}`);
       next(error);
     }
   },
@@ -319,8 +318,7 @@ const ComicController = {
    * @param {Object} res - Express response object
    */
   async listComicsAPI(req, res) {
-    logger.debug('[COMIC_CTRL] listComicsAPI() - API request for comic list');
-    logger.info(`API: Comic list requested`);
+    logger.info('[COMIC_CTRL] API: Comic list requested');
     
     try {
       // Parse pagination parameters
@@ -337,8 +335,7 @@ const ComicController = {
       const cachedData = await cacheService.getOrFetch(
         cacheKey,
         async () => {
-          logger.debug(`[COMIC_CTRL] API: Cache MISS: ${cacheKey}`);
-          logger.info(`Comic list API cache MISS`);
+          logger.info(`[COMIC_CTRL] API: Cache MISS: ${cacheKey}`);
           
           // Fetch comics from database
           const [comics, total] = await Promise.all([
@@ -356,11 +353,10 @@ const ComicController = {
       
       const totalPages = Math.ceil(total / limit);
       
-      logger.debug(`[COMIC_CTRL] API: Found ${comics.length} comics`);
-      logger.info(`API: Comic list - ${comics.length} of ${total} comics`);
+      logger.info(`[COMIC_CTRL] API: Comic list - ${comics.length} of ${total} comics`);
       
       // Return JSON response
-      return successResponse(res, 'Comics retrieved successfully', {
+      return ok(res, 'Comics retrieved successfully', {
         comics,
         pagination: {
           current: page,
@@ -374,7 +370,6 @@ const ComicController = {
       
     } catch (error) {
       logger.error(`[COMIC_CTRL] listComicsAPI() - Error: ${error.message}`);
-      logger.error(`API: Comic list error: ${error.message}`);
       return serverError(res, 'Failed to retrieve comics');
     }
   },
@@ -405,8 +400,7 @@ const ComicController = {
   async getComicDetailAPI(req, res) {
     const { param } = req.params;
     
-    logger.debug(`[COMIC_CTRL] getComicDetailAPI() - Comic: ${param}`);
-    logger.info(`API: Comic detail requested: ${param}`);
+    logger.info(`[COMIC_CTRL] API: Comic detail requested: ${param}`);
     
     try {
       // Validate param
@@ -441,25 +435,22 @@ const ComicController = {
       
       // Handle not found
       if (!data || !data.comic) {
-        logger.debug(`[COMIC_CTRL] API: Comic not found: ${param}`);
-        logger.warn(`API: Comic not found: ${param}`);
-        return errorResponse(res, 'Comic not found', null, 404);
+        logger.warn(`[COMIC_CTRL] API: Comic not found: ${param}`);
+        return notFound(res, 'Comic not found');
       }
       
       const { comic, chapterCount } = data;
       
-      logger.debug(`[COMIC_CTRL] API: Found comic "${comic.title}"`);
-      logger.info(`API: Comic detail: "${comic.title}"`);
+      logger.info(`[COMIC_CTRL] API: Comic detail: "${comic.title}"`);
       
       // Return JSON response
-      return successResponse(res, 'Comic retrieved successfully', {
+      return ok(res, 'Comic retrieved successfully', {
         comic,
         chapterCount
       });
       
     } catch (error) {
       logger.error(`[COMIC_CTRL] getComicDetailAPI() - Error: ${error.message}`);
-      logger.error(`API: Comic detail error: ${error.message}`);
       return serverError(res, 'Failed to retrieve comic');
     }
   },
@@ -491,8 +482,7 @@ const ComicController = {
   async getChaptersAPI(req, res) {
     const { param } = req.params;
     
-    logger.debug(`[COMIC_CTRL] getChaptersAPI() - Comic: ${param}`);
-    logger.info(`API: Chapters requested for: ${param}`);
+    logger.info(`[COMIC_CTRL] API: Chapters requested for: ${param}`);
     
     try {
       // Validate param
@@ -501,58 +491,44 @@ const ComicController = {
         return badRequest(res, 'Invalid comic parameter');
       }
       
-      // Use cache for chapters API
-      const cacheKey = `comic:chapters:${param}`;
+      // Reuse same cache entries as getComicDetailPage to avoid key shape collisions
+      const comicCacheKey = cacheService.comicKey(param);
+      const chaptersCacheKey = cacheService.comicChaptersKey(param);
       
-      const data = await cacheService.getOrFetch(
-        cacheKey,
-        async () => {
-          logger.debug(`[COMIC_CTRL] API: Cache MISS: ${cacheKey}`);
-          
-          // Fetch comic first to validate it exists
-          const comic = await ComicModel.findByParam(param);
-          
-          if (!comic) {
-            return null; // Will be handled after getOrFetch
-          }
-          
-          // Fetch chapters
-          const chapters = await ChapterModel.findByComicId(comic.id);
-          
-          return { 
-            comic: { param: comic.param, title: comic.title },
-            chapters 
-          };
-        },
-        'warm',
-        1800 // 30 minutes
-      );
-      
-      // Handle not found
-      if (!data || !data.comic) {
-        logger.debug(`[COMIC_CTRL] API: Comic not found: ${param}`);
-        logger.warn(`API: Comic not found: ${param}`);
-        return errorResponse(res, 'Comic not found', null, 404);
+      let comic = cacheService.get(comicCacheKey, 'warm');
+      if (!comic) {
+        logger.debug(`[COMIC_CTRL] API: Cache MISS: ${comicCacheKey}`);
+        comic = await ComicModel.findByParam(param);
+        if (!comic) {
+          logger.warn(`[COMIC_CTRL] API: Comic not found: ${param}`);
+          return notFound(res, 'Comic not found');
+        }
+        cacheService.set(comicCacheKey, comic, 'warm', 1800);
       }
       
-      const { comic, chapters } = data;
+      let chapters = cacheService.get(chaptersCacheKey, 'warm');
+      if (!chapters) {
+        logger.debug(`[COMIC_CTRL] API: Cache MISS: ${chaptersCacheKey}`);
+        chapters = await ChapterModel.findByComicId(comic.id);
+        cacheService.set(chaptersCacheKey, chapters, 'warm', 1800);
+      }
       
-      logger.debug(`[COMIC_CTRL] API: Found ${chapters.length} chapters`);
-      logger.info(`API: Chapters for "${comic.title}": ${chapters.length}`);
+      const chapterList = Array.isArray(chapters) ? [...chapters] : [];
+      
+      logger.info(`[COMIC_CTRL] API: Chapters for "${comic.title}": ${chapterList.length}`);
       
       // Return JSON response
-      return successResponse(res, 'Chapters retrieved successfully', {
+      return ok(res, 'Chapters retrieved successfully', {
         comic: {
           param: comic.param,
           title: comic.title
         },
-        chapters,
-        total: chapters.length
+        chapters: chapterList,
+        total: chapterList.length
       });
       
     } catch (error) {
       logger.error(`[COMIC_CTRL] getChaptersAPI() - Error: ${error.message}`);
-      logger.error(`API: Chapters error: ${error.message}`);
       return serverError(res, 'Failed to retrieve chapters');
     }
   },
@@ -585,8 +561,7 @@ const ComicController = {
    * @param {Object} res - Express response object
    */
   async searchComicsAPI(req, res) {
-    logger.debug('[COMIC_CTRL] searchComicsAPI() - API search request');
-    logger.info(`API: Comic search requested`);
+    logger.info('[COMIC_CTRL] API: Comic search requested');
     
     try {
       // Parse parameters
@@ -594,15 +569,17 @@ const ComicController = {
       const limit = Math.min(50, Math.max(1, parseInt(req.query.limit) || 20));
       const offset = (page - 1) * limit;
       
-      const keyword = req.query.search || req.query.q || '';
-      const genre = req.query.genre || '';
+      const { keyword, genre, type, status, sort } = parseComicFilters(req.query);
       
-      logger.debug(`[COMIC_CTRL] API Search: keyword="${keyword}", genre="${genre}", page=${page}`);
+      logger.debug(`[COMIC_CTRL] API Search: keyword="${keyword}", genre="${genre}", type="${type}", status="${status}", sort="${sort}", page=${page}`);
       
       // Build cache key with filters
       const filters = {};
       if (keyword) filters.keyword = keyword;
       if (genre) filters.genre = genre;
+      if (type) filters.type = type;
+      if (status) filters.status = status;
+      if (sort && sort !== 'latest') filters.sort = sort;
       
       const cacheKey = cacheService.comicListKey(page, limit, filters);
       
@@ -610,13 +587,12 @@ const ComicController = {
       const cachedData = await cacheService.getOrFetch(
         cacheKey,
         async () => {
-          logger.debug(`[COMIC_CTRL] API Search: Cache MISS: ${cacheKey}`);
-          logger.info(`Comic search cache MISS - keyword: ${keyword}, genre: ${genre}`);
+          logger.info(`[COMIC_CTRL] API Search cache MISS: ${cacheKey}`);
           
           // Search and filter
           const [comics, total] = await Promise.all([
-            ComicModel.searchAndFilter({ keyword, genre, limit, offset }),
-            ComicModel.countSearchResults({ keyword, genre })
+            ComicModel.searchAndFilter({ keyword, genre, type, status, sort, limit, offset }),
+            ComicModel.countSearchResults({ keyword, genre, type, status })
           ]);
           
           return { comics, total };
@@ -629,15 +605,17 @@ const ComicController = {
       
       const totalPages = Math.ceil(total / limit);
       
-      logger.debug(`[COMIC_CTRL] API Search: Found ${comics.length} of ${total} results`);
-      logger.info(`API: Search results - ${comics.length} of ${total} comics`);
+      logger.info(`[COMIC_CTRL] API: Search results - ${comics.length} of ${total} comics`);
       
       // Return JSON response
-      return successResponse(res, 'Search results retrieved', {
+      return ok(res, 'Search results retrieved', {
         comics,
         search: {
           keyword,
-          genre
+          genre,
+          type,
+          status,
+          sort
         },
         pagination: {
           current: page,
@@ -651,7 +629,6 @@ const ComicController = {
       
     } catch (error) {
       logger.error(`[COMIC_CTRL] searchComicsAPI() - Error: ${error.message}`);
-      logger.error(`API: Search error: ${error.message}`);
       return serverError(res, 'Failed to search comics');
     }
   },
@@ -677,33 +654,29 @@ const ComicController = {
    * @param {Object} res - Express response object
    */
   async getGenresAPI(req, res) {
-    logger.debug('[COMIC_CTRL] getGenresAPI() - API genres request');
-    logger.info(`API: Genres list requested`);
+    logger.info('[COMIC_CTRL] API: Genres list requested');
     
     try {
       // Get genres from cache (HOT tier, 24h TTL)
       const genres = await cacheService.getOrFetch(
         cacheService.genresKey(),
         async () => {
-          logger.debug('[COMIC_CTRL] API: Cache MISS - Fetching genres from database');
-          logger.info('Genres cache MISS - fetching from database');
+          logger.info('[COMIC_CTRL] API: Genres cache MISS - fetching from database');
           return await ComicModel.getAllGenres();
         },
         'hot',
         86400 // 24 hours - genres are almost static
       );
       
-      logger.debug(`[COMIC_CTRL] API: Found ${genres.length} unique genres`);
-      logger.info(`API: ${genres.length} genres retrieved`);
+      logger.info(`[COMIC_CTRL] API: ${genres.length} genres retrieved`);
       
-      return successResponse(res, 'Genres retrieved', {
+      return ok(res, 'Genres retrieved', {
         genres,
         total: genres.length
       });
       
     } catch (error) {
       logger.error(`[COMIC_CTRL] getGenresAPI() - Error: ${error.message}`);
-      logger.error(`API: Genres error: ${error.message}`);
       return serverError(res, 'Failed to retrieve genres');
     }
   },
@@ -723,8 +696,7 @@ const ComicController = {
    */
   invalidateComicCache(comicParam) {
     const count = cacheService.invalidateComic(comicParam);
-    logger.debug(`[COMIC_CTRL] Invalidated cache for comic: ${comicParam} (${count} entries)`);
-    logger.info(`Cache invalidated: comic ${comicParam}`);
+    logger.info(`[COMIC_CTRL] Cache invalidated: comic ${comicParam} (${count} entries)`);
     return count;
   },
   
@@ -744,8 +716,7 @@ const ComicController = {
     // Clear comic list caches (pagination + search + filters)
     count += cacheService.clearByPattern('comics:list');
     
-    logger.debug(`[COMIC_CTRL] Invalidated ALL comic caches (${count} entries)`);
-    logger.info(`All comic caches invalidated: ${count} entries`);
+    logger.info(`[COMIC_CTRL] All comic caches invalidated: ${count} entries`);
     return count;
   },
   
@@ -759,8 +730,7 @@ const ComicController = {
    */
   invalidateComicListCache() {
     const count = cacheService.clearByPattern('comics:list');
-    logger.debug(`[COMIC_CTRL] Invalidated comic list cache (${count} entries)`);
-    logger.info(`Comic list cache invalidated: ${count} entries`);
+    logger.info(`[COMIC_CTRL] Comic list cache invalidated: ${count} entries`);
     return count;
   },
   
@@ -774,8 +744,7 @@ const ComicController = {
    */
   invalidateGenresCache() {
     const deleted = cacheService.delete(cacheService.genresKey());
-    logger.debug(`[COMIC_CTRL] Invalidated genres cache (${deleted} entries)`);
-    logger.info('Genres cache invalidated');
+    logger.info(`[COMIC_CTRL] Genres cache invalidated (${deleted} entries)`);
     return deleted;
   }
 };

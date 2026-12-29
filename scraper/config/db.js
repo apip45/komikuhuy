@@ -213,6 +213,51 @@ const runMigrations = async () => {
       `);
       logger.info('last_scraped column added');
     }
+
+    // Add source column if missing
+    if (!columnNames.has('source')) {
+      logger.info('Adding source column to komik table...');
+      await query(`
+        ALTER TABLE komik 
+        ADD COLUMN source VARCHAR(50) NOT NULL DEFAULT 'komiku' 
+        COMMENT 'Scraper source (e.g., komiku, shinigami)'
+        AFTER comic_type
+      `);
+      logger.info('source column added');
+    }
+
+    // Add source_id column if missing
+    if (!columnNames.has('source_id')) {
+      logger.info('Adding source_id column to komik table...');
+      await query(`
+        ALTER TABLE komik 
+        ADD COLUMN source_id VARCHAR(255) DEFAULT NULL 
+        COMMENT 'External ID from scraper source (e.g., Shinigami manga_id UUID)'
+        AFTER source
+      `);
+      logger.info('source_id column added');
+    }
+
+    // Check chapter columns for multi-source support
+    const [chapterColumns] = await (await getPool()).query(`
+      SELECT COLUMN_NAME 
+      FROM INFORMATION_SCHEMA.COLUMNS 
+      WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'chapter'
+    `, [process.env.MYSQL_DATABASE]);
+
+    const chapterColumnNames = new Set(chapterColumns.map(c => c.COLUMN_NAME));
+
+    // Add chapter.source_id column if missing
+    if (!chapterColumnNames.has('source_id')) {
+      logger.info('Adding source_id column to chapter table...');
+      await query(`
+        ALTER TABLE chapter 
+        ADD COLUMN source_id VARCHAR(255) DEFAULT NULL 
+        COMMENT 'External chapter ID from scraper source (e.g., Shinigami chapter_id UUID)'
+        AFTER param
+      `);
+      logger.info('chapter.source_id column added');
+    }
     
     logger.info('Database schema check complete');
     

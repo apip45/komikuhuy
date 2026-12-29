@@ -21,7 +21,7 @@
 
 const NodeCache = require('node-cache');
 const EventEmitter = require('events');
-const logger = require('./logger');
+const logger = require('../utils/smartLogger');
 
 class CacheManager extends EventEmitter {
     constructor() {
@@ -191,11 +191,15 @@ class CacheManager extends EventEmitter {
      */
     clearByPattern(pattern) {
         let cleared = 0;
+        const matcher = typeof pattern === 'string' && pattern.includes('*')
+            ? new RegExp('^' + pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$')
+            : null;
         
         [this.hotCache, this.warmCache, this.coldCache].forEach(cache => {
             const keys = cache.keys();
             keys.forEach(key => {
-                if (key.includes(pattern)) {
+                const isMatch = matcher ? matcher.test(key) : key.includes(pattern);
+                if (isMatch) {
                     cache.del(key);
                     cleared++;
                 }

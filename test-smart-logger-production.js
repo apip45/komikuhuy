@@ -18,20 +18,18 @@ console.log(JSON.stringify(config, null, 2));
 console.log('');
 
 console.log('Output Test:\n');
-console.log('Note: Debug & Info should NOT appear in console below');
-console.log('      Only Warn & Error should appear\n');
+console.log('Note: In production mode, Pino writes NDJSON directly to rotated files');
+console.log('      via pino-roll (default LOG_LEVEL=info, no pino-pretty console output)\n');
 console.log('-'.repeat(60));
 
-logger.debug('This DEBUG should NOT appear in console', { test: 'debug' });
-logger.info('This INFO should NOT appear in console', { test: 'info' });
-logger.warn('This WARNING SHOULD appear in console', { test: 'warn' });
-logger.error('This ERROR SHOULD appear in console', { test: 'error' });
+logger.debug('This DEBUG is ignored when LOG_LEVEL=info', { test: 'debug' });
+logger.info('This INFO is written to app log (NDJSON)', { test: 'info' });
+logger.warn('This WARNING is written to app log (NDJSON)', { test: 'warn' });
+logger.error('This ERROR is written to app + error logs (NDJSON)', { test: 'error' });
 
 console.log('-'.repeat(60));
-console.log('\nExpected in console above:');
-console.log('  ❌ No DEBUG line');
-console.log('  ❌ No INFO line');
-console.log('  ✅ YES WARNING line');
-console.log('  ✅ YES ERROR line');
-console.log('\nAll 4 logs still written to file (winston)!');
+console.log('\nExpected in production mode:');
+console.log('  - No pino-pretty console transport');
+console.log('  - info/warn/error written as NDJSON via pino-roll');
+console.log('  - error also written to error log file');
 console.log('='.repeat(60) + '\n');

@@ -26,15 +26,79 @@
 
 const logger = require('../utils/smartLogger');
 const Bookmark = require('../models/mongo/Bookmark');
+const ReadingHistory = require('../models/mongo/ReadingHistory');
 const ComicModel = require('../models/mysql/comic.model');
+const ChapterModel = require('../models/mysql/chapter.model');
 const { 
-  successResponse, 
   created, 
   ok, 
   notFound, 
   conflict,
   serverError 
 } = require('../utils/apiResponse');
+
+/**
+ * Enrich bookmark records with fresh MySQL metadata and ReadingHistory progress.
+ * Falls back gracefully to cachedComic when live lookups fail.
+ */
+async function enrichBookmarksWithLiveData(bookmarks, userId) {
+  if (!Array.isArray(bookmarks) || bookmarks.length === 0) {
+    return [];
+  }
+
+  const comicParams = bookmarks
+    .map(b => (b.comicParam || '').toLowerCase().trim())
+    .filter(Boolean);
+
+  let freshComics = [];
+  let progressMap = {};
+
+  try {
+    [freshComics, progressMap] = await Promise.all([
+      ComicModel.findByParams(comicParams),
+      ReadingHistory.getLastReadBatch(userId, comicParams)
+    ]);
+  } catch (error) {
+    logger.warn(`[Bookmark] Failed to enrich bookmarks with live data: ${error.message}`);
+  }
+
+  const freshMap = {};
+  (freshComics || []).forEach(c => {
+    if (c && c.param) {
+      freshMap[c.param.toLowerCase()] = c;
+    }
+  });
+
+  return bookmarks.map(bookmark => {
+    const paramKey = (bookmark.comicParam || '').toLowerCase();
+    const fresh = freshMap[paramKey] || null;
+    const lastRead = progressMap[paramKey] || null;
+
+    const cachedLatest = bookmark.cachedComic?.latestChapter || null;
+    const freshLatest = fresh?.latest_chapter || null;
+    const latestChapter = freshLatest || cachedLatest || null;
+
+    let hasNewChapter = false;
+    if (latestChapter) {
+      const latestNum = ChapterModel.extractChapterNumber(latestChapter);
+      if (lastRead) {
+        const lastReadNum = ChapterModel.extractChapterNumber(lastRead.chapterLabel, lastRead.chapterParam);
+        hasNewChapter = latestNum > lastReadNum;
+      } else if (freshLatest && cachedLatest) {
+        const cachedNum = ChapterModel.extractChapterNumber(cachedLatest);
+        hasNewChapter = latestNum > cachedNum;
+      }
+    }
+
+    return {
+      bookmark,
+      fresh,
+      lastRead,
+      latestChapter,
+      hasNewChapter
+    };
+  });
+}
 
 /**
  * Bookmark controller with web and API handlers
@@ -148,14 +212,20 @@ const BookmarkController = {
       
       const totalPages = Math.ceil(totalItems / limit);
       
+      const enrichedBookmarks = await enrichBookmarksWithLiveData(bookmarks, userId);
+
       // Format bookmarks for display
-      const formattedBookmarks = bookmarks.map(bookmark => ({
+      const formattedBookmarks = enrichedBookmarks.map(({ bookmark, fresh, lastRead, latestChapter, hasNewChapter }) => ({
         id: bookmark._id,
         comicParam: bookmark.comicParam,
-        title: bookmark.cachedComic?.title || bookmark.comicParam,
-        thumbnail: bookmark.cachedComic?.thumbnail || '/images/no-cover.png',
-        latestChapter: bookmark.cachedComic?.latestChapter || null,
-        genres: bookmark.cachedComic?.genres || [],
+        title: fresh?.title || bookmark.cachedComic?.title || bookmark.comicParam,
+        thumbnail: fresh?.thumbnail || bookmark.cachedComic?.thumbnail || '/images/no-cover.png',
+        latestChapter,
+        genres: (fresh?.genres && fresh.genres.length > 0) ? fresh.genres : (bookmark.cachedComic?.genres || []),
+        status: fresh?.status || null,
+        comicType: fresh?.comic_type || null,
+        lastRead,
+        hasNewChapter,
         createdAt: bookmark.createdAt
       }));
       
@@ -200,35 +270,20 @@ const BookmarkController = {
     const { comicParam } = req.params;
     const userId = req.user._id;
     
-    logger.debug('[Bookmark API] ===== ADD BOOKMARK REQUEST =====');
-    logger.debug('[Bookmark API] Comic param:', comicParam);
-    logger.debug('[Bookmark API] User ID:', userId);
-    
     try {
-      // Check if comic exists in MySQL
-      logger.debug('[Bookmark API] Checking comic in MySQL...');
+      logger.debug(`[Bookmark API] Add request: ${comicParam} by user ${userId}`);
       const comic = await ComicModel.findByParam(comicParam);
-      logger.debug('[Bookmark API] Comic found:', comic ? comic.title : 'NOT FOUND');
-      
       if (!comic) {
         logger.warn(`[Bookmark API] Comic not found: ${comicParam}`);
-        logger.debug('[Bookmark API] Returning 404 - Comic not found');
         return notFound(res, 'Comic not found');
       }
       
-      // Check if already bookmarked
-      logger.debug('[Bookmark API] Checking if already bookmarked...');
       const isBookmarked = await Bookmark.isBookmarked(userId, comicParam);
-      logger.debug('[Bookmark API] Already bookmarked?', isBookmarked);
-      
       if (isBookmarked) {
         logger.info(`[Bookmark API] Already bookmarked: ${comicParam}`);
-        logger.debug('[Bookmark API] Returning 409 - Already bookmarked');
         return conflict(res, 'Already bookmarked');
       }
       
-      // Create bookmark
-      logger.debug('[Bookmark API] Creating bookmark in MongoDB...');
       const bookmarkData = {
         userId,
         comicParam: comicParam.toLowerCase(),
@@ -239,11 +294,8 @@ const BookmarkController = {
           genres: Array.isArray(comic.genres) ? comic.genres : []
         }
       };
-      logger.debug('[Bookmark API] Bookmark data:', JSON.stringify(bookmarkData, null, 2));
       
       const bookmark = await Bookmark.create(bookmarkData);
-      logger.debug('[Bookmark API] Bookmark created successfully:', bookmark._id);
-      
       logger.info(`[Bookmark API] Added: ${comicParam} by user ${userId}`);
       
       return created(res, 'Bookmark added successfully', {
@@ -259,15 +311,7 @@ const BookmarkController = {
       });
       
     } catch (error) {
-      logger.error('[Bookmark API] ===== ERROR CAUGHT =====');
-      logger.error('[Bookmark API] Error message:', error.message);
-      logger.error('[Bookmark API] Error stack:', error.stack);
-      logger.error('[Bookmark API] Error name:', error.name);
-      logger.error('[Bookmark API] Full error:', error);
-      
-      logger.error(`[Bookmark API] Error adding: ${error.message}`);
-      logger.error(`[Bookmark API] Stack: ${error.stack}`);
-      
+      logger.error(`[Bookmark API] Error adding ${comicParam}: ${error.message}`, { stack: error.stack });
       return serverError(res, 'Failed to add bookmark');
     }
   },
@@ -325,21 +369,27 @@ const BookmarkController = {
       
       const totalPages = Math.ceil(totalItems / limit);
       
-      const formattedBookmarks = bookmarks.map(bookmark => ({
+      const enrichedBookmarks = await enrichBookmarksWithLiveData(bookmarks, userId);
+
+      const formattedBookmarks = enrichedBookmarks.map(({ bookmark, fresh, lastRead, latestChapter, hasNewChapter }) => ({
         id: bookmark._id,
         comicParam: bookmark.comicParam,
         comic: {
-          title: bookmark.cachedComic?.title || bookmark.comicParam,
-          thumbnail: bookmark.cachedComic?.thumbnail || null,
-          latestChapter: bookmark.cachedComic?.latestChapter || null,
-          genres: bookmark.cachedComic?.genres || []
+          title: fresh?.title || bookmark.cachedComic?.title || bookmark.comicParam,
+          thumbnail: fresh?.thumbnail || bookmark.cachedComic?.thumbnail || null,
+          latestChapter,
+          genres: (fresh?.genres && fresh.genres.length > 0) ? fresh.genres : (bookmark.cachedComic?.genres || []),
+          status: fresh?.status || null,
+          comicType: fresh?.comic_type || null
         },
+        lastRead,
+        hasNewChapter,
         createdAt: bookmark.createdAt
       }));
       
       logger.info(`[Bookmark API] List: user ${userId}, page ${page}`);
       
-      return successResponse(res, 'Bookmarks retrieved successfully', {
+      return ok(res, 'Bookmarks retrieved successfully', {
         bookmarks: formattedBookmarks,
         pagination: {
           current: page,
@@ -371,7 +421,7 @@ const BookmarkController = {
     try {
       const isBookmarked = await Bookmark.isBookmarked(userId, comicParam);
       
-      return successResponse(res, 'Bookmark status retrieved', {
+      return ok(res, 'Bookmark status retrieved', {
         comicParam,
         isBookmarked
       });
@@ -419,7 +469,7 @@ const BookmarkController = {
       
       logger.info(`[Bookmark API] Toggled: ${comicParam}, added: ${added}`);
       
-      return successResponse(res, added ? 'Bookmark added' : 'Bookmark removed', {
+      return ok(res, added ? 'Bookmark added' : 'Bookmark removed', {
         comicParam,
         isBookmarked: added,
         bookmark: added ? {
@@ -459,7 +509,7 @@ const BookmarkController = {
       
       const statuses = await Bookmark.getBookmarkStatuses(userId, limitedParams);
       
-      return successResponse(res, 'Bookmark statuses retrieved', {
+      return ok(res, 'Bookmark statuses retrieved', {
         statuses
       });
       

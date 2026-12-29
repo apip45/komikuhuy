@@ -137,6 +137,16 @@ class CacheService {
     }
 
     /**
+     * Generate cache key for comic chapter list
+     *
+     * @param {string|number} identifier - Comic param or ID
+     * @returns {string} Cache key
+     */
+    comicChaptersKey(identifier) {
+        return `comic:chapters:${identifier}`;
+    }
+
+    /**
      * Generate cache key for comic detail with chapters
      * 
      * @param {string|number} comicId - Comic ID or param
@@ -211,6 +221,7 @@ class CacheService {
         const patterns = [
             `comic:${comicId}`,
             `comic:detail:${comicId}`,
+            `comic:chapters:${comicId}`,
             `chapter:${comicId}`,
             'comics:list'  // Also clear list cache
         ];

@@ -15,7 +15,7 @@ const express = require('express');
 const router = express.Router();
 const { cacheService } = require('../../services/cacheService');
 const { isAdmin } = require('../../middlewares');
-const logger = require('../../config/logger');
+const logger = require('../../utils/smartLogger');
 
 logger.debug('[ROUTES] Registering health check routes...');
 

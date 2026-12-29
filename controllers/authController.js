@@ -40,6 +40,24 @@ const {
   serverError 
 } = require('../utils/apiResponse');
 
+/**
+ * Validate and sanitize redirect target so only internal app paths are allowed.
+ * Rejects protocol-relative URLs, external origins, control chars, and auth pages.
+ *
+ * @param {any} rawPath - Candidate redirect path
+ * @returns {string|null} Safe internal path or null
+ */
+const getSafeRedirectPath = (rawPath) => {
+  if (typeof rawPath !== 'string') return null;
+  const trimmed = rawPath.trim();
+  if (!trimmed) return null;
+  if (!trimmed.startsWith('/')) return null;
+  if (trimmed.startsWith('//') || trimmed.startsWith('/\\')) return null;
+  if (/[\r\n]/.test(trimmed)) return null;
+  if (/^\/(login|register)(\/|\?|$)/i.test(trimmed)) return null;
+  return trimmed;
+};
+
 // ===========================================
 // WEB CONTROLLERS (EJS Views)
 // ===========================================
@@ -56,17 +74,20 @@ const getLoginPage = (req, res) => {
   // If already logged in, redirect to home or intended destination
   if (req.session && req.session.userId) {
     logger.debug('[AUTH] User already logged in, redirecting to home');
-    return res.redirect('/');
+    const safeTarget = getSafeRedirectPath(req.query.redirect) || '/';
+    return res.redirect(safeTarget);
   }
   
   // Get any flash messages or errors
   const error = req.query.error || null;
   const success = req.query.success || null;
+  const redirect = getSafeRedirectPath(req.query.redirect) || getSafeRedirectPath(req.session?.returnTo) || '';
   
   res.render('pages/login', {
     title: 'Login - AF-Komik',
     error: error,
-    success: success
+    success: success,
+    redirect: redirect
   });
 };
 
@@ -188,6 +209,12 @@ const registerWeb = async (req, res) => {
     
     // Update last login
     await newUser.updateLastLogin();
+    logger.audit('auth.register', {
+      channel: 'web',
+      userId: String(newUser._id),
+      username: newUser.username,
+      ip: req.ip || null
+    });
     
     // Redirect to home page
     res.redirect('/?success=' + encodeURIComponent('Welcome to AF-Komik!'));
@@ -228,7 +255,12 @@ const loginWeb = async (req, res) => {
   logger.debug('[AUTH] Processing web login...');
   
   try {
-    const { email, password, remember } = req.body;
+    const { email, password, remember, redirect } = req.body;
+    const safeRedirect = getSafeRedirectPath(redirect);
+    const buildLoginErrorUrl = (msg) => {
+      const qs = `error=${encodeURIComponent(msg)}`;
+      return safeRedirect ? `/login?${qs}&redirect=${encodeURIComponent(safeRedirect)}` : `/login?${qs}`;
+    };
     
     // ===========================================
     // Input Validation
@@ -236,7 +268,7 @@ const loginWeb = async (req, res) => {
     
     if (!email || !password) {
       logger.debug('[AUTH] ✗ Login failed: Missing credentials');
-      return res.redirect('/login?error=' + encodeURIComponent('Email and password are required'));
+      return res.redirect(buildLoginErrorUrl('Email and password are required'));
     }
     
     // ===========================================
@@ -248,16 +280,27 @@ const loginWeb = async (req, res) => {
     const user = await User.findByCredentials(email);
     
     if (!user) {
-      logger.debug('[AUTH] ✗ Login failed: User not found');
       logger.warn(`Failed login attempt - user not found: ${email}`);
-      return res.redirect('/login?error=' + encodeURIComponent('Invalid email or password'));
+      logger.audit('auth.login_failed', {
+        channel: 'web',
+        identifier: String(email || '').trim().toLowerCase(),
+        reason: 'user_not_found',
+        ip: req.ip || null
+      });
+      return res.redirect(buildLoginErrorUrl('Invalid email or password'));
     }
     
     // Check if account is active
     if (!user.isActive) {
-      logger.debug('[AUTH] ✗ Login failed: Account deactivated');
       logger.warn(`Login attempt on deactivated account: ${email}`);
-      return res.redirect('/login?error=' + encodeURIComponent('Your account has been deactivated'));
+      logger.audit('auth.login_failed', {
+        channel: 'web',
+        userId: String(user._id),
+        username: user.username,
+        reason: 'account_deactivated',
+        ip: req.ip || null
+      });
+      return res.redirect(buildLoginErrorUrl('Your account has been deactivated'));
     }
     
     // ===========================================
@@ -268,9 +311,15 @@ const loginWeb = async (req, res) => {
     const isPasswordValid = await user.comparePassword(password);
     
     if (!isPasswordValid) {
-      logger.debug('[AUTH] ✗ Login failed: Invalid password');
       logger.warn(`Failed login attempt - wrong password: ${email}`);
-      return res.redirect('/login?error=' + encodeURIComponent('Invalid email or password'));
+      logger.audit('auth.login_failed', {
+        channel: 'web',
+        userId: String(user._id),
+        username: user.username,
+        reason: 'invalid_password',
+        ip: req.ip || null
+      });
+      return res.redirect(buildLoginErrorUrl('Invalid email or password'));
     }
     
     // ===========================================
@@ -296,13 +345,21 @@ const loginWeb = async (req, res) => {
     
     // Update last login timestamp
     await user.updateLastLogin();
+    logger.audit('auth.login_success', {
+      channel: 'web',
+      userId: String(user._id),
+      username: user.username,
+      role: user.role,
+      remember: Boolean(remember),
+      ip: req.ip || null
+    });
     
     // ===========================================
     // Redirect
     // ===========================================
     
-    // Redirect to original destination or home
-    const returnTo = req.session.returnTo || '/';
+    // Redirect to validated redirect target, session returnTo, or home
+    const returnTo = safeRedirect || getSafeRedirectPath(req.session.returnTo) || '/';
     delete req.session.returnTo; // Clean up
     
     logger.debug(`[AUTH] Redirecting to: ${returnTo}`);
@@ -341,8 +398,13 @@ const logoutWeb = (req, res) => {
       return res.redirect('/?error=' + encodeURIComponent('Logout failed'));
     }
     
-    logger.debug(`[AUTH] ✓ Session destroyed for user: ${username} (${userId})`);
     logger.info(`User logged out: ${username}`);
+    logger.audit('auth.logout', {
+      channel: 'web',
+      userId: userId ? String(userId) : null,
+      username,
+      ip: req.ip || null
+    });
     
     // Clear the session cookie
     res.clearCookie('connect.sid');
@@ -460,6 +522,12 @@ const registerAPI = async (req, res) => {
     req.session.username = newUser.username;
     
     await newUser.updateLastLogin();
+    logger.audit('auth.register', {
+      channel: 'api',
+      userId: String(newUser._id),
+      username: newUser.username,
+      ip: req.ip || null
+    });
     
     logger.debug(`[AUTH-API] ✓ Session created for: ${newUser.username}`);
     
@@ -516,21 +584,39 @@ const loginAPI = async (req, res) => {
     const user = await User.findByCredentials(email);
     
     if (!user) {
-      logger.debug('[AUTH-API] ✗ Login failed: User not found');
       logger.warn(`API: Failed login - user not found: ${email}`);
+      logger.audit('auth.login_failed', {
+        channel: 'api',
+        identifier: String(email || '').trim().toLowerCase(),
+        reason: 'user_not_found',
+        ip: req.ip || null
+      });
       return unauthorized(res, 'Invalid email or password');
     }
     
     if (!user.isActive) {
-      logger.debug('[AUTH-API] ✗ Login failed: Account deactivated');
+      logger.warn(`API: Failed login - account deactivated: ${user.username}`);
+      logger.audit('auth.login_failed', {
+        channel: 'api',
+        userId: String(user._id),
+        username: user.username,
+        reason: 'account_deactivated',
+        ip: req.ip || null
+      });
       return unauthorized(res, 'Your account has been deactivated');
     }
     
     const isPasswordValid = await user.comparePassword(password);
     
     if (!isPasswordValid) {
-      logger.debug('[AUTH-API] ✗ Login failed: Invalid password');
       logger.warn(`API: Failed login - wrong password: ${email}`);
+      logger.audit('auth.login_failed', {
+        channel: 'api',
+        userId: String(user._id),
+        username: user.username,
+        reason: 'invalid_password',
+        ip: req.ip || null
+      });
       return unauthorized(res, 'Invalid email or password');
     }
     
@@ -543,8 +629,14 @@ const loginAPI = async (req, res) => {
     req.session.username = user.username;
     
     await user.updateLastLogin();
+    logger.audit('auth.login_success', {
+      channel: 'api',
+      userId: String(user._id),
+      username: user.username,
+      role: user.role,
+      ip: req.ip || null
+    });
     
-    logger.debug(`[AUTH-API] ✓ Login successful: ${user.username}`);
     logger.info(`API: User logged in: ${user.username}`);
     
     return successResponse(res, 200, 'Login successful', {
@@ -567,6 +659,7 @@ const loginAPI = async (req, res) => {
  */
 const logoutAPI = (req, res) => {
   const username = req.session.username || 'Unknown';
+  const userId = req.session.userId;
   
   logger.debug(`[AUTH-API] Processing API logout for: ${username}`);
   
@@ -577,8 +670,13 @@ const logoutAPI = (req, res) => {
       return serverError(res, 'Logout failed');
     }
     
-    logger.debug(`[AUTH-API] ✓ Logout successful: ${username}`);
     logger.info(`API: User logged out: ${username}`);
+    logger.audit('auth.logout', {
+      channel: 'api',
+      userId: userId ? String(userId) : null,
+      username,
+      ip: req.ip || null
+    });
     
     res.clearCookie('connect.sid');
     
@@ -739,14 +837,23 @@ const changePassword = async (req, res) => {
     try {
       await user.changePassword(currentPassword, newPassword);
       
-      logger.debug(`[AUTH-API] ✓ Password changed for: ${user.username}`);
       logger.info(`Password changed: ${user.username}`);
+      logger.audit('auth.password_changed', {
+        userId: String(user._id),
+        username: user.username,
+        ip: req.ip || null
+      });
       
       return successResponse(res, 200, 'Password changed successfully', null);
       
     } catch (error) {
       if (error.code === 'INVALID_PASSWORD') {
-        logger.debug('[AUTH-API] ✗ Current password incorrect');
+        logger.audit('auth.password_change_failed', {
+          userId: String(user._id),
+          username: user.username,
+          reason: 'invalid_current_password',
+          ip: req.ip || null
+        });
         return badRequest(res, 'Current password is incorrect', {
           currentPassword: 'Current password is incorrect'
         });
@@ -810,6 +917,9 @@ const getUserStats = async (req, res) => {
 // ===========================================
 
 module.exports = {
+  // Helpers
+  getSafeRedirectPath,
+
   // Web controllers
   getLoginPage,
   getRegisterPage,

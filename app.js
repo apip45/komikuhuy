@@ -47,6 +47,15 @@ logger.info('[APP] Express module loaded');
 const { connectMongoDB } = require('./config/mongo');
 const { createMySQLPool, closeMySQLPool } = require('./config/mysql');
 const { createSessionMiddleware } = require('./config/session');
+const scraperSchedulerService = require('./services/scraperSchedulerService');
+const scraperRunnerService = require('./services/scraperRunnerService');
+const {
+  compressionMiddleware,
+  securityHeaders,
+  apiGeneralLimiter,
+  requestContextMiddleware,
+  httpLoggerMiddleware
+} = require('./middlewares');
 
 logger.info('[APP] Configuration modules loaded');
 
@@ -69,6 +78,10 @@ logger.info('[APP] Route modules loaded');
 // Create Express Application
 // ===========================================
 const app = express();
+app.disable('x-powered-by');
+if (process.env.NODE_ENV === 'production') {
+  app.set('trust proxy', 1);
+}
 
 logger.info('[APP] Express application created');
 
@@ -93,6 +106,14 @@ logger.info(`[APP] Views directory: ${path.join(__dirname, 'views')}`);
 // Middleware Configuration
 // ===========================================
 
+// Request correlation context (first middleware so all responses include X-Request-Id)
+app.use(requestContextMiddleware);
+
+// Security headers & gzip compression
+app.use(securityHeaders);
+app.use(compressionMiddleware);
+logger.info('[MIDDLEWARE] Request context, security headers, and gzip compression configured');
+
 // Parse JSON request bodies
 // Limit set to 10mb to handle larger payloads if needed
 app.use(express.json({ limit: '10mb' }));
@@ -108,15 +129,9 @@ logger.info('[MIDDLEWARE] URL-encoded body parser configured (limit: 10mb)');
 app.use(express.static(path.join(__dirname, 'public')));
 logger.info(`[MIDDLEWARE] Static files served from: ${path.join(__dirname, 'public')}`);
 
-// Request logging middleware
-// Logs every incoming request with method and path
-app.use((req, res, next) => {
-  const timestamp = new Date().toISOString();
-  logger.info(`[REQUEST] ${timestamp} - ${req.method} ${req.path}`);
-  logger.info(`${req.method} ${req.path}`);
-  next();
-});
-logger.info('[MIDDLEWARE] Request logging middleware configured');
+// Structured HTTP access logging (pino-http)
+app.use(httpLoggerMiddleware);
+logger.info('[MIDDLEWARE] Structured HTTP access logger configured');
 
 // ===========================================
 // Application Initialization
@@ -176,6 +191,10 @@ const initializeApp = async () => {
     app.use('/', userRoutes);
     logger.info('[ROUTES] ✓ User routes registered at / (bookmarks, history, resume)');
     
+    // API rate limiting (skips /api/health internally)
+    app.use('/api', apiGeneralLimiter);
+    logger.info('[MIDDLEWARE] General API rate limiter configured at /api');
+
     // API routes
     app.use('/api/auth', authApiRoutes);
     logger.info('[ROUTES] ✓ Auth API routes registered at /api/auth');
@@ -220,14 +239,17 @@ const initializeApp = async () => {
     // This catches all errors thrown in the application
     // Must be defined last after all other middleware and routes
     app.use((err, req, res, next) => {
-      // Log the error with full details
-      logger.error(`[ERROR] ${err.message}`);
-      logger.error(`[ERROR] Stack: ${err.stack}`);
-      logger.error(`Error: ${err.message}`, { stack: err.stack });
-
       // Determine error status code
       const statusCode = err.statusCode || 500;
       const isDevelopment = process.env.NODE_ENV !== 'production';
+
+      // Log the error with structured metadata (err serializer handles stack safely)
+      logger.error('Unhandled request error', {
+        err,
+        statusCode,
+        method: req.method,
+        path: req.originalUrl
+      });
 
       // Render error page
       res.status(statusCode).render('errors/500', {
@@ -237,6 +259,13 @@ const initializeApp = async () => {
       });
     });
     logger.info('[ROUTES] ✓ Global error handler registered');
+
+    // Initialize periodic scraper scheduler (non-blocking failure)
+    try {
+      await scraperSchedulerService.init();
+    } catch (schedulerErr) {
+      logger.error('Failed to initialize scraper scheduler', { err: schedulerErr });
+    }
 
     // ===========================================
     // Start Server
@@ -284,21 +313,30 @@ const initializeApp = async () => {
  * 
  * @param {string} signal - The signal received (SIGTERM or SIGINT)
  */
+const flushLogsSafely = async () => {
+  if (typeof logger.flush !== 'function') return;
+  await Promise.race([
+    logger.flush(),
+    new Promise((resolve) => setTimeout(resolve, 500))
+  ]);
+};
+
 const gracefulShutdown = async (signal) => {
-  logger.info(`\n[SHUTDOWN] ${signal} received. Starting graceful shutdown...`);
   logger.info(`${signal} received. Starting graceful shutdown...`);
 
   try {
-    // Close MySQL connection pool
-    logger.info('[SHUTDOWN] Closing MySQL connection pool...');
-    await closeMySQLPool();
+    // Stop periodic scraper scheduler & any active scraper process
+    scraperSchedulerService.stop();
+    scraperRunnerService.shutdown();
 
-    logger.info('[SHUTDOWN] ✓ Graceful shutdown completed');
+    // Close MySQL connection pool
+    await closeMySQLPool();
     logger.info('Graceful shutdown completed');
+    await flushLogsSafely();
     process.exit(0);
   } catch (error) {
-    logger.error(`[SHUTDOWN] ✗ Error during shutdown: ${error.message}`);
-    logger.error(`Error during shutdown: ${error.message}`);
+    logger.error('Error during graceful shutdown', { err: error });
+    await flushLogsSafely();
     process.exit(1);
   }
 };
@@ -308,18 +346,14 @@ process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
 process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 
 // Handle unhandled promise rejections
-process.on('unhandledRejection', (reason, promise) => {
-  logger.error('[ERROR] Unhandled Promise Rejection');
-  logger.error('[ERROR] Reason:', reason);
-  logger.error('Unhandled Rejection at:', promise, 'reason:', reason);
+process.on('unhandledRejection', (reason) => {
+  logger.fatal('Unhandled Promise Rejection', reason instanceof Error ? { err: reason } : { reason: String(reason) });
 });
 
 // Handle uncaught exceptions
-process.on('uncaughtException', (error) => {
-  logger.error('[ERROR] Uncaught Exception');
-  logger.error(`[ERROR] ${error.message}`);
-  logger.error(`[ERROR] Stack: ${error.stack}`);
-  logger.error(`Uncaught Exception: ${error.message}`, { stack: error.stack });
+process.on('uncaughtException', async (error) => {
+  logger.fatal('Uncaught Exception', { err: error });
+  await flushLogsSafely();
   process.exit(1);
 });
 

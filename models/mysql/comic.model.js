@@ -63,6 +63,10 @@ const ComicModel = {
           description, 
           genres, 
           latest_chapter, 
+          status,
+          author,
+          comic_type,
+          source,
           updated_at
         FROM komik
         ORDER BY updated_at DESC
@@ -116,6 +120,10 @@ const ComicModel = {
           synopsis, 
           genres, 
           latest_chapter, 
+          status,
+          author,
+          comic_type,
+          source,
           created_at, 
           updated_at
         FROM komik
@@ -173,6 +181,10 @@ const ComicModel = {
           synopsis, 
           genres, 
           latest_chapter, 
+          status,
+          author,
+          comic_type,
+          source,
           created_at, 
           updated_at
         FROM komik
@@ -248,8 +260,7 @@ const ComicModel = {
   async search(keyword, limit = 20) {
     const startTime = Date.now();
     
-    logger.debug(`[COMIC_MODEL] search() - Searching for: "${keyword}"`);
-    logger.debug(`Comic.search: keyword="${keyword}", limit=${limit}`);
+    logger.debug(`[COMIC_MODEL] search() - Searching for: "${keyword}"`, { limit });
     
     try {
       // SQL: Search with LIKE for partial matching
@@ -263,6 +274,10 @@ const ComicModel = {
           description, 
           genres, 
           latest_chapter, 
+          status,
+          author,
+          comic_type,
+          source,
           updated_at
         FROM komik
         WHERE title LIKE ?
@@ -273,8 +288,7 @@ const ComicModel = {
       const results = await query(sql, [`%${keyword}%`, limit]);
       const duration = Date.now() - startTime;
       
-      logger.debug(`[COMIC_MODEL] search() - Found ${results.length} results for "${keyword}" (${duration}ms)`);
-      logger.info(`Comic.search: ${results.length} results for "${keyword}" in ${duration}ms`);
+      logger.info(`[COMIC_MODEL] search() - Found ${results.length} results for "${keyword}" (${duration}ms)`);
       
       return results.map(comic => ({
         ...comic,
@@ -283,7 +297,104 @@ const ComicModel = {
       
     } catch (error) {
       logger.error(`[COMIC_MODEL] search() - Error: ${error.message}`);
-      logger.error(`Comic.search error: ${error.message}`);
+      throw error;
+    }
+  },
+
+  /**
+   * Find multiple comics by their URL params (batch lookup)
+   *
+   * @param {Array<string>} params - Array of comic URL slugs
+   * @returns {Promise<Array>} Array of comic objects
+   */
+  async findByParams(params = []) {
+    if (!Array.isArray(params) || params.length === 0) {
+      return [];
+    }
+
+    const startTime = Date.now();
+    const cleanParams = [...new Set(params.map(p => String(p).toLowerCase().trim()).filter(Boolean))];
+    if (cleanParams.length === 0) {
+      return [];
+    }
+
+    try {
+      const placeholders = cleanParams.map(() => '?').join(', ');
+      const sql = `
+        SELECT
+          id,
+          param,
+          title,
+          thumbnail,
+          description,
+          genres,
+          latest_chapter,
+          status,
+          author,
+          comic_type,
+          source,
+          updated_at
+        FROM komik
+        WHERE param IN (${placeholders})
+      `;
+
+      const results = await query(sql, cleanParams);
+      const duration = Date.now() - startTime;
+      logger.info(`[COMIC_MODEL] findByParams() - Found ${results.length}/${cleanParams.length} comics in ${duration}ms`);
+
+      return results.map(comic => ({
+        ...comic,
+        genres: ComicModel._parseGenres(comic.genres)
+      }));
+    } catch (error) {
+      logger.error(`[COMIC_MODEL] findByParams() - Error: ${error.message}`);
+      throw error;
+    }
+  },
+
+  /**
+   * Find featured comics ordered by chapter count and recency
+   *
+   * @param {number} limit - Maximum number of featured comics (default: 12)
+   * @returns {Promise<Array>} Array of comic objects with chapter_count
+   */
+  async findFeatured(limit = 12) {
+    const startTime = Date.now();
+    logger.debug(`[COMIC_MODEL] findFeatured() - Fetching featured comics`, { limit });
+
+    try {
+      const sql = `
+        SELECT
+          k.id,
+          k.param,
+          k.title,
+          k.thumbnail,
+          k.description,
+          k.genres,
+          k.latest_chapter,
+          k.status,
+          k.author,
+          k.comic_type,
+          k.source,
+          k.updated_at,
+          COUNT(c.id) AS chapter_count
+        FROM komik k
+        LEFT JOIN chapter c ON c.komik_id = k.id
+        GROUP BY k.id
+        ORDER BY chapter_count DESC, k.updated_at DESC
+        LIMIT ?
+      `;
+
+      const results = await query(sql, [limit]);
+      const duration = Date.now() - startTime;
+      logger.info(`[COMIC_MODEL] findFeatured() - Found ${results.length} comics in ${duration}ms`);
+
+      return results.map(comic => ({
+        ...comic,
+        genres: ComicModel._parseGenres(comic.genres)
+      }));
+    } catch (error) {
+      logger.error(`[COMIC_MODEL] findFeatured() - Error: ${error.message}`);
       throw error;
     }
   },
@@ -294,20 +405,33 @@ const ComicModel = {
    * Advanced search supporting:
    * - Title search (fuzzy/partial matching)
    * - Genre filtering
+   * - Type filtering (manga/manhwa/manhua)
+   * - Status filtering (ongoing/completed/hiatus)
+   * - Sorting (latest/newest/title_asc/title_desc)
    * - Pagination
    * 
    * @param {Object} options - Search options
    * @param {string} options.keyword - Search keyword (optional)
    * @param {string} options.genre - Genre filter (optional)
+   * @param {string} options.type - Comic type filter (optional)
+   * @param {string} options.status - Comic status filter (optional)
+   * @param {string} options.sort - Sort key (default: 'latest')
    * @param {number} options.limit - Results per page (default: 20)
    * @param {number} options.offset - Results to skip (default: 0)
    * @returns {Promise<Array>} Array of matching comics
    */
-  async searchAndFilter({ keyword = '', genre = '', limit = 20, offset = 0 } = {}) {
+  async searchAndFilter({ keyword = '', genre = '', type = '', status = '', sort = 'latest', limit = 20, offset = 0 } = {}) {
     const startTime = Date.now();
     
-    logger.debug(`[COMIC_MODEL] searchAndFilter() - keyword: "${keyword}", genre: "${genre}"`);
-    logger.debug(`Comic.searchAndFilter: keyword="${keyword}", genre="${genre}", limit=${limit}`);
+    const SORT_MAP = {
+      latest: 'updated_at DESC',
+      newest: 'created_at DESC',
+      title_asc: 'title ASC',
+      title_desc: 'title DESC'
+    };
+    const orderBy = SORT_MAP[sort] || SORT_MAP.latest;
+    
+    logger.debug(`[COMIC_MODEL] searchAndFilter() - keyword: "${keyword}", genre: "${genre}", type: "${type}", status: "${status}", sort: "${sort}"`, { limit });
     
     try {
       // Build dynamic SQL query
@@ -320,6 +444,10 @@ const ComicModel = {
           description, 
           genres, 
           latest_chapter, 
+          status,
+          author,
+          comic_type,
+          source,
           updated_at
         FROM komik
         WHERE 1=1
@@ -340,14 +468,25 @@ const ComicModel = {
         params.push(JSON.stringify(genre.trim()));
       }
       
-      sql += ` ORDER BY updated_at DESC LIMIT ? OFFSET ?`;
+      // Add comic type filter condition (sargable; table uses utf8mb4_unicode_ci)
+      if (type && type.trim()) {
+        sql += ` AND comic_type = ?`;
+        params.push(type.trim());
+      }
+      
+      // Add status filter condition (sargable; table uses utf8mb4_unicode_ci)
+      if (status && status.trim()) {
+        sql += ` AND status = ?`;
+        params.push(status.trim());
+      }
+      
+      sql += ` ORDER BY ${orderBy} LIMIT ? OFFSET ?`;
       params.push(limit, offset);
       
       const results = await query(sql, params);
       const duration = Date.now() - startTime;
       
-      logger.debug(`[COMIC_MODEL] searchAndFilter() - Found ${results.length} results (${duration}ms)`);
-      logger.info(`Comic.searchAndFilter: ${results.length} results in ${duration}ms`);
+      logger.info(`[COMIC_MODEL] searchAndFilter() - Found ${results.length} results (${duration}ms)`);
       
       return results.map(comic => ({
         ...comic,
@@ -356,7 +495,6 @@ const ComicModel = {
       
     } catch (error) {
       logger.error(`[COMIC_MODEL] searchAndFilter() - Error: ${error.message}`);
-      logger.error(`Comic.searchAndFilter error: ${error.message}`);
       throw error;
     }
   },
@@ -369,13 +507,14 @@ const ComicModel = {
    * @param {Object} options - Search options
    * @param {string} options.keyword - Search keyword (optional)
    * @param {string} options.genre - Genre filter (optional)
+   * @param {string} options.type - Comic type filter (optional)
+   * @param {string} options.status - Comic status filter (optional)
    * @returns {Promise<number>} Total matching comics count
    */
-  async countSearchResults({ keyword = '', genre = '' } = {}) {
+  async countSearchResults({ keyword = '', genre = '', type = '', status = '' } = {}) {
     const startTime = Date.now();
     
-    logger.debug(`[COMIC_MODEL] countSearchResults() - keyword: "${keyword}", genre: "${genre}"`);
-    logger.debug(`Comic.countSearchResults: keyword="${keyword}", genre="${genre}"`);
+    logger.debug(`[COMIC_MODEL] countSearchResults() - keyword: "${keyword}", genre: "${genre}", type: "${type}", status: "${status}"`);
     
     try {
       let sql = `SELECT COUNT(*) as total FROM komik WHERE 1=1`;
@@ -393,18 +532,28 @@ const ComicModel = {
         params.push(JSON.stringify(genre.trim()));
       }
       
+      // Add comic type filter condition (sargable; table uses utf8mb4_unicode_ci)
+      if (type && type.trim()) {
+        sql += ` AND comic_type = ?`;
+        params.push(type.trim());
+      }
+      
+      // Add status filter condition (sargable; table uses utf8mb4_unicode_ci)
+      if (status && status.trim()) {
+        sql += ` AND status = ?`;
+        params.push(status.trim());
+      }
+      
       const results = await query(sql, params);
       const duration = Date.now() - startTime;
       
       const total = results[0].total;
-      logger.debug(`[COMIC_MODEL] countSearchResults() - Total: ${total} (${duration}ms)`);
-      logger.info(`Comic.countSearchResults: ${total} results in ${duration}ms`);
+      logger.info(`[COMIC_MODEL] countSearchResults() - Total: ${total} (${duration}ms)`);
       
       return total;
       
     } catch (error) {
       logger.error(`[COMIC_MODEL] countSearchResults() - Error: ${error.message}`);
-      logger.error(`Comic.countSearchResults error: ${error.message}`);
       throw error;
     }
   },
@@ -421,7 +570,6 @@ const ComicModel = {
     const startTime = Date.now();
     
     logger.debug(`[COMIC_MODEL] getAllGenres() - Fetching unique genres`);
-    logger.debug(`Comic.getAllGenres: fetching`);
     
     try {
       // Get all genres (JSON field)
@@ -438,14 +586,12 @@ const ComicModel = {
       
       const uniqueGenres = Array.from(genreSet).sort();
       
-      logger.debug(`[COMIC_MODEL] getAllGenres() - Found ${uniqueGenres.length} unique genres (${duration}ms)`);
-      logger.info(`Comic.getAllGenres: ${uniqueGenres.length} genres in ${duration}ms`);
+      logger.info(`[COMIC_MODEL] getAllGenres() - Found ${uniqueGenres.length} unique genres (${duration}ms)`);
       
       return uniqueGenres;
       
     } catch (error) {
       logger.error(`[COMIC_MODEL] getAllGenres() - Error: ${error.message}`);
-      logger.error(`Comic.getAllGenres error: ${error.message}`);
       throw error;
     }
   },

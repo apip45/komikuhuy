@@ -48,43 +48,64 @@
       </div>
       
       <!-- Right: Chapter Navigation -->
-      <div class="flex items-center gap-2">
+      <div class="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
         <% if (navigation.prev) { %>
         <a 
           href="/comics/<%= comic.param %>/<%= navigation.prev.param %>" 
-          class="flex items-center gap-1 px-3 py-1.5 bg-dark-400 rounded-lg text-sm text-gray-400 hover:text-white hover:bg-dark-300 transition-colors"
+          class="flex items-center gap-1 px-2.5 sm:px-3 py-1.5 bg-dark-400 rounded-lg text-sm text-gray-400 hover:text-white hover:bg-dark-300 transition-colors"
           title="<%= navigation.prev.label %>">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>
           </svg>
-          <span class="hidden sm:inline">Prev</span>
+          <span class="hidden md:inline">Prev</span>
         </a>
         <% } else { %>
-        <span class="flex items-center gap-1 px-3 py-1.5 bg-dark-400 rounded-lg text-sm text-gray-600 cursor-not-allowed">
+        <span class="flex items-center gap-1 px-2.5 sm:px-3 py-1.5 bg-dark-400 rounded-lg text-sm text-gray-600 cursor-not-allowed">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>
           </svg>
-          <span class="hidden sm:inline">Prev</span>
+          <span class="hidden md:inline">Prev</span>
         </span>
         <% } %>
+
+        <% if (typeof chapters !== 'undefined' && Array.isArray(chapters) && chapters.length > 0) { %>
+        <select
+          id="chapter-switcher"
+          aria-label="Pilih chapter"
+          class="max-w-[110px] sm:max-w-[160px] px-2 py-1.5 bg-dark-400 border border-dark-100 rounded-lg text-xs sm:text-sm text-gray-200 focus:outline-none focus:border-neon-500 cursor-pointer">
+          <% chapters.forEach(function(ch) { %>
+          <option value="/comics/<%= comic.param %>/<%= ch.param %>" <%= ch.param === chapter.param ? 'selected' : '' %>>
+            <%= ch.label %>
+          </option>
+          <% }); %>
+        </select>
+        <% } %>
         
-        <span class="px-3 py-1.5 bg-neon-600/20 rounded-lg text-sm text-neon-400 font-medium">
-          <%= pageCount %> hal
+        <span id="page-progress" class="px-2.5 sm:px-3 py-1.5 bg-neon-600/20 rounded-lg text-xs sm:text-sm text-neon-400 font-medium whitespace-nowrap">
+          <%= pageCount > 0 ? '1 / ' + pageCount : '0 hal' %>
         </span>
+
+        <button
+          type="button"
+          id="width-toggle-btn"
+          class="hidden sm:inline-flex items-center justify-center px-2.5 py-1.5 bg-dark-400 border border-dark-100 rounded-lg text-xs text-gray-300 hover:text-white hover:bg-dark-300 transition-colors"
+          title="Ubah lebar baca">
+          <span id="width-toggle-label">Normal</span>
+        </button>
         
         <% if (navigation.next) { %>
         <a 
           href="/comics/<%= comic.param %>/<%= navigation.next.param %>" 
-          class="flex items-center gap-1 px-3 py-1.5 bg-dark-400 rounded-lg text-sm text-gray-400 hover:text-white hover:bg-dark-300 transition-colors"
+          class="flex items-center gap-1 px-2.5 sm:px-3 py-1.5 bg-dark-400 rounded-lg text-sm text-gray-400 hover:text-white hover:bg-dark-300 transition-colors"
           title="<%= navigation.next.label %>">
-          <span class="hidden sm:inline">Next</span>
+          <span class="hidden md:inline">Next</span>
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>
           </svg>
         </a>
         <% } else { %>
-        <span class="flex items-center gap-1 px-3 py-1.5 bg-dark-400 rounded-lg text-sm text-gray-600 cursor-not-allowed">
-          <span class="hidden sm:inline">Next</span>
+        <span class="flex items-center gap-1 px-2.5 sm:px-3 py-1.5 bg-dark-400 rounded-lg text-sm text-gray-600 cursor-not-allowed">
+          <span class="hidden md:inline">Next</span>
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>
           </svg>
@@ -117,16 +138,25 @@
   
   <% } else { %>
   <!-- Images Container -->
-  <div id="reader-container" class="max-w-4xl mx-auto">
+  <div id="reader-container" class="max-w-4xl mx-auto transition-all duration-200">
     <% images.forEach(function(image, index) { %>
-    <div class="relative" data-page="<%= image.page_number %>">
+    <div class="relative min-h-[200px]" data-page="<%= image.page_number %>">
       <img 
         src="<%= image.image_url %>" 
+        data-original-src="<%= image.image_url %>"
         alt="Page <%= image.page_number %>"
-        class="w-full h-auto"
+        class="reader-page-img w-full h-auto block"
         loading="<%= index < 3 ? 'eager' : 'lazy' %>"
-        onerror="this.onerror=null; this.parentElement.innerHTML='<div class=\'flex items-center justify-center py-20 bg-dark-400\'><p class=\'text-gray-500\'>Gagal memuat gambar</p></div>';"
+        referrerpolicy="no-referrer"
       >
+      <div class="image-error-overlay hidden items-center justify-center flex-col gap-3 py-16 px-4 bg-dark-400/95 border-y border-dark-100">
+        <p class="text-sm text-gray-300">Gagal memuat halaman <%= image.page_number %></p>
+        <button
+          type="button"
+          class="retry-image-btn px-4 py-2 bg-neon-600 hover:bg-neon-700 text-white text-sm font-medium rounded-lg transition-colors">
+          Muat Ulang
+        </button>
+      </div>
     </div>
     <% }); %>
   </div>
@@ -300,8 +330,133 @@ document.addEventListener('DOMContentLoaded', function() {
     });
   }
   
+  // Chapter switcher dropdown
+  var chapterSwitcher = document.getElementById('chapter-switcher');
+  if (chapterSwitcher) {
+    chapterSwitcher.addEventListener('change', function() {
+      if (this.value) {
+        window.location.href = this.value;
+      }
+    });
+  }
+
+  // Reading width toggle (persisted in localStorage)
+  var readerContainer = document.getElementById('reader-container');
+  var widthBtn = document.getElementById('width-toggle-btn');
+  var widthLabel = document.getElementById('width-toggle-label');
+  var widthModes = [
+    { cls: 'max-w-4xl', label: 'Normal' },
+    { cls: 'max-w-6xl', label: 'Lebar' },
+    { cls: 'max-w-full', label: 'Penuh' }
+  ];
+  var currentWidthIndex = 0;
+
+  function applyWidthMode(index) {
+    if (!readerContainer) return;
+    currentWidthIndex = (index + widthModes.length) % widthModes.length;
+    widthModes.forEach(function(mode) {
+      readerContainer.classList.remove(mode.cls);
+    });
+    readerContainer.classList.add(widthModes[currentWidthIndex].cls);
+    if (widthLabel) {
+      widthLabel.textContent = widthModes[currentWidthIndex].label;
+    }
+    try {
+      localStorage.setItem('af_reader_width', String(currentWidthIndex));
+    } catch (err) {
+      // Ignore storage errors
+    }
+  }
+
+  if (readerContainer) {
+    try {
+      var savedWidth = parseInt(localStorage.getItem('af_reader_width'), 10);
+      if (!isNaN(savedWidth) && savedWidth >= 0 && savedWidth < widthModes.length) {
+        applyWidthMode(savedWidth);
+      }
+    } catch (err) {
+      // Ignore storage errors
+    }
+  }
+
+  if (widthBtn) {
+    widthBtn.addEventListener('click', function(e) {
+      e.stopPropagation();
+      applyWidthMode(currentWidthIndex + 1);
+    });
+  }
+
+  // Non-destructive image error handling + retry button
+  document.querySelectorAll('.reader-page-img').forEach(function(img) {
+    var wrapper = img.parentElement;
+    var overlay = wrapper ? wrapper.querySelector('.image-error-overlay') : null;
+    var retryBtn = wrapper ? wrapper.querySelector('.retry-image-btn') : null;
+
+    function showError() {
+      img.classList.add('hidden');
+      if (overlay) {
+        overlay.classList.remove('hidden');
+        overlay.classList.add('flex');
+      }
+    }
+
+    function hideError() {
+      img.classList.remove('hidden');
+      if (overlay) {
+        overlay.classList.add('hidden');
+        overlay.classList.remove('flex');
+      }
+    }
+
+    img.addEventListener('error', showError);
+    img.addEventListener('load', hideError);
+
+    if (img.complete && img.naturalWidth === 0) {
+      showError();
+    }
+
+    if (retryBtn) {
+      retryBtn.addEventListener('click', function(e) {
+        e.stopPropagation();
+        var originalSrc = img.getAttribute('data-original-src') || '';
+        if (!originalSrc) return;
+        var sep = originalSrc.indexOf('?') === -1 ? '?' : '&';
+        hideError();
+        img.src = originalSrc + sep + '_retry=' + Date.now();
+      });
+    }
+  });
+
+  // Live page progress indicator via IntersectionObserver
+  var pageProgress = document.getElementById('page-progress');
+  var totalPages = <%= Number(pageCount) || 0 %>;
+  var pageElements = document.querySelectorAll('[data-page]');
+  if (pageProgress && totalPages > 0 && pageElements.length > 0 && 'IntersectionObserver' in window) {
+    var observer = new IntersectionObserver(function(entries) {
+      var visible = entries.filter(function(entry) { return entry.isIntersecting; });
+      if (visible.length === 0) return;
+      visible.sort(function(a, b) {
+        return a.boundingClientRect.top - b.boundingClientRect.top;
+      });
+      var pageNum = visible[0].target.getAttribute('data-page');
+      if (pageNum) {
+        pageProgress.textContent = pageNum + ' / ' + totalPages;
+      }
+    }, {
+      rootMargin: '-20% 0px -60% 0px',
+      threshold: 0
+    });
+
+    pageElements.forEach(function(el) {
+      observer.observe(el);
+    });
+  }
+
   // Keyboard navigation
   document.addEventListener('keydown', function(e) {
+    if (e.target && (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
+      return;
+    }
     if (e.key === 'ArrowLeft') {
       <% if (navigation.prev) { %>
       window.location.href = '/comics/<%= comic.param %>/<%= navigation.prev.param %>';
@@ -324,3 +479,29 @@ document.addEventListener('DOMContentLoaded', function() {
   });
 });
 </script>
+
+<% if (!(typeof user !== 'undefined' && user)) { %>
+<div
+  id="guest-history-meta"
+  class="hidden"
+  data-comic-param="<%= comic.param %>"
+  data-comic-title="<%= comic.title %>"
+  data-comic-thumbnail="<%= comic.thumbnail || '' %>"
+  data-chapter-param="<%= chapter.param %>"
+  data-chapter-label="<%= chapter.label %>"
+></div>
+<script src="/js/guestHistory.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  var meta = document.getElementById('guest-history-meta');
+  if (!meta || !window.AFGuestHistory) return;
+  window.AFGuestHistory.save({
+    comicParam: meta.dataset.comicParam,
+    comicTitle: meta.dataset.comicTitle,
+    comicThumbnail: meta.dataset.comicThumbnail,
+    chapterParam: meta.dataset.chapterParam,
+    chapterLabel: meta.dataset.chapterLabel
+  });
+});
+</script>
+<% } %>

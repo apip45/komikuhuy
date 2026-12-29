@@ -1,16 +1,17 @@
 {
   "latest": {
     "status": "failed",
-    "startTime": "2026-01-05T05:38:48.846Z",
-    "endTime": "2026-01-05T05:44:11.781Z",
+    "startTime": "2026-12-29T14:13:22.637Z",
+    "endTime": "2026-12-29T14:45:37.018Z",
     "exitCode": null,
     "options": {
+      "source": "shinigami",
       "pages": 5,
       "limit": 100,
       "skipImages": false
     }
   },
-  "lastUpdated": "2026-01-05T10:30:31.011Z",
+  "lastUpdated": "2026-12-29T14:45:37.019Z",
   "fix-chapters": {
     "status": "failed",
     "startTime": "2026-01-05T10:30:07.385Z",
@@ -18,6 +19,18 @@
     "exitCode": null,
     "options": {
       "limit": 0,
+      "skipImages": false
+    }
+  },
+  "single-comic": {
+    "status": "completed",
+    "startTime": "2026-12-29T13:43:12.727Z",
+    "endTime": "2026-12-29T13:43:32.347Z",
+    "exitCode": 0,
+    "options": {
+      "source": "shinigami",
+      "comicParam": "51988b37-6181-4478-b294-5709d5caabc5",
+      "skipChapters": false,
       "skipImages": false
     }
   }

@@ -24,8 +24,7 @@ const express = require('express');
 const router = express.Router();
 
 // Middleware
-const { isAuthenticatedAPI } = require('../../middlewares/isAuthenticated');
-const { isAdminAPI } = require('../../middlewares/isAdmin');
+const { isAuthenticatedAPI, isAdminAPI } = require('../../middlewares');
 
 // Controllers
 const { 
@@ -85,6 +84,30 @@ router.post('/users/:id/toggle-status', UserAdminController.toggleUserStatus.bin
  * Get current scraper status
  */
 router.get('/scraper/status', ScraperAdminController.getStatus);
+
+/**
+ * GET /api/admin/scraper/schedule
+ * Get periodic scraper schedule and execution history
+ */
+router.get('/scraper/schedule', ScraperAdminController.getSchedule.bind(ScraperAdminController));
+
+/**
+ * PUT /api/admin/scraper/schedule
+ * Update periodic scraper schedule configuration
+ */
+router.put('/scraper/schedule', ScraperAdminController.updateSchedule.bind(ScraperAdminController));
+
+/**
+ * POST /api/admin/scraper/schedule/toggle
+ * Quickly enable or pause periodic scraper schedule
+ */
+router.post('/scraper/schedule/toggle', ScraperAdminController.toggleSchedule.bind(ScraperAdminController));
+
+/**
+ * POST /api/admin/scraper/schedule/run-now
+ * Run periodic scraper immediately with current schedule options
+ */
+router.post('/scraper/schedule/run-now', ScraperAdminController.runScheduleNow.bind(ScraperAdminController));
 
 /**
  * POST /api/admin/scraper/full
