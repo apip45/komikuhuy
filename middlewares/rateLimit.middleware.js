@@ -7,6 +7,8 @@
  * for single-VPS deployments (capped Map + unref'd cleanup timer).
  */
 
+const logger = require('../utils/smartLogger');
+
 const DEFAULT_MAX_ENTRIES = 10000;
 
 /**
@@ -76,6 +78,15 @@ const createRateLimiter = ({
     if (entry.count > max) {
       const retryAfter = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
       res.setHeader('Retry-After', String(retryAfter));
+
+      logger.audit('security.rate_limit_exceeded', {
+        ip: key,
+        method: req.method || null,
+        path: req.originalUrl || req.path || null,
+        limit: max,
+        windowMs,
+        retryAfter
+      });
 
       if (typeof onLimit === 'function') {
         return onLimit(req, res, retryAfter);

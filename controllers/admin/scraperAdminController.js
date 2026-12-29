@@ -216,6 +216,12 @@ const ScraperAdminController = {
         fs.unlinkSync(progressFile);
         logger.info(`Scraper progress reset by admin (${source})`);
       }
+
+      logger.audit('admin.scraper_progress_reset', {
+        adminId: req.session?.userId ? String(req.session.userId) : null,
+        source,
+        ip: req.ip || null
+      });
       
       if (req.xhr || req.headers.accept?.includes('application/json')) {
         return res.json({
@@ -358,6 +364,14 @@ const ScraperAdminController = {
       runningProcesses.full = spawn('node', args, {
         cwd: scraperPath,
         env: { ...process.env }
+      });
+
+      logger.audit('admin.scraper_started', {
+        adminId: String(adminId),
+        scraperType: 'full',
+        source: options.source,
+        options,
+        ip: req.ip || null
       });
       
       // Capture stdout
@@ -503,6 +517,14 @@ const ScraperAdminController = {
         cwd: scraperPath,
         env: { ...process.env }
       });
+
+      logger.audit('admin.scraper_started', {
+        adminId: String(adminId),
+        scraperType: 'latest',
+        source: options.source,
+        options,
+        ip: req.ip || null
+      });
       
       // Capture stdout
       runningProcesses.latest.stdout.on('data', (data) => {
@@ -640,6 +662,14 @@ const ScraperAdminController = {
       runningProcesses.full = spawn('node', args, {
         cwd: scraperPath,
         env: { ...process.env }
+      });
+
+      logger.audit('admin.scraper_started', {
+        adminId: String(adminId),
+        scraperType: 'fix-chapters',
+        source: options.source,
+        options,
+        ip: req.ip || null
       });
       
       // Capture stdout
@@ -795,6 +825,14 @@ const ScraperAdminController = {
         cwd: scraperPath,
         env: { ...process.env }
       });
+
+      logger.audit('admin.scraper_started', {
+        adminId: String(adminId),
+        scraperType: 'single',
+        source: options.source,
+        comicParam: options.comicParam,
+        ip: req.ip || null
+      });
       
       // Capture stdout
       runningProcesses.full.stdout.on('data', (data) => {
@@ -900,6 +938,11 @@ const ScraperAdminController = {
       // Kill the process
       runningProcesses[type].kill('SIGTERM');
       logger.info(`${type} scraper stopped by admin ${adminId}`);
+      logger.audit('admin.scraper_stopped', {
+        adminId: String(adminId),
+        scraperType: type,
+        ip: req.ip || null
+      });
       
       scraperOutput[type].status = 'stopped';
       scraperOutput[type].endTime = new Date();
@@ -974,6 +1017,12 @@ const ScraperAdminController = {
         }
         return res.redirect('/admin/scraper?error=no_scraper_running');
       }
+
+      logger.audit('admin.scraper_stopped', {
+        adminId: String(adminId),
+        scraperType: stoppedType,
+        ip: req.ip || null
+      });
       
       if (req.xhr) {
         return res.json({
