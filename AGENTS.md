@@ -14,7 +14,7 @@ Panduan ringkas dan praktis untuk AI coding agents dan developer saat melakukan 
   - **MongoDB** (`mongoose` + `connect-mongo`): data user, session, bookmark, riwayat baca, dan read chapters
 - **Auth & Security**: Session-based auth (cookie `af.sid`, disimpan di MongoDB collection `sessions`), password hashing `bcrypt` (12 salt rounds)
 - **Caching**: 3-tier in-memory cache (`node-cache`) dioptimalkan untuk VPS RAM 1GB
-- **Logging**: `winston` melalui wrapper terpusat `utils/smartLogger.js`
+- **Logging**: `pino` + `pino-http` + `pino-roll` (+ `pino-pretty` di dev) melalui wrapper `utils/smartLogger.js` dan korelasi `AsyncLocalStorage` (`utils/requestContext.js`)
 - **Scraper**: Program CLI terpisah di `scraper/` (`axios`, `cheerio`, `mysql2`, `dotenv`)
 
 ---
@@ -28,7 +28,7 @@ config/
   mysql.js                     # Connection pool mysql2/promise (pool, query, transaction)
   session.js                   # Konfigurasi express-session + connect-mongo (cookie name: af.sid)
   cache.js                     # CacheManager 3-tier (HOT / WARM / COLD) + health monitor
-  logger.js                    # Base Winston logger
+  logger.js                    # Base Pino logger (NDJSON, redaction, pino-roll rotation, pino-pretty dev)
 controllers/
   indexController.js           # Homepage
   authController.js            # Auth web + API + profile
@@ -42,7 +42,7 @@ routes/
   index.js, auth.routes.js, comic.routes.js, user.routes.js, admin.routes.js
   api/                         # REST API: auth, comic, user, readChapter, admin, health
 middlewares/
-  index.js                     # Export pusat: isAuthenticated(API), attachUser, redirectIfAuthenticated, isAdmin(API), hasRole(API)
+  index.js                     # Export pusat: auth/role, requestContextMiddleware, httpLoggerMiddleware, securityHeaders, compressionMiddleware, rate limiters
 models/
   mysql/                       # Gunakan: comic.model.js, chapter.model.js, image.model.js
   mongo/                       # Export pusat di index.js: User, Bookmark, ReadingHistory, ReadChapter
@@ -51,7 +51,8 @@ services/
   statsService.js              # Statistik DB cepat (information_schema + cache)
 utils/
   apiResponse.js               # Standard JSON response helpers (ok, created, badRequest, dll.)
-  smartLogger.js               # Centralized logger (console cond. dev + Winston)
+  requestContext.js            # AsyncLocalStorage context untuk reqId/userId/username
+  smartLogger.js               # Adapter Pino backward-compatible (debug/info/warn/error/fatal/http/audit/child/flush)
   statsCache.js                # Helper cache untuk statsService
 views/
   layouts/                     # main.ejs, admin.ejs, reader.ejs
@@ -154,15 +155,16 @@ node test-smart-logger-production.js
   ```
 - **Auth & Role middlewares**: Import dari `middlewares/index.js`. Bedakan varian **Web** (`isAuthenticated`, `isAdmin`, `hasRole` → redirect/render) dan **API** (`isAuthenticatedAPI`, `isAdminAPI`, `hasRoleAPI` → JSON 401/403).
 - **Logging**:
-  - Di kode server/Express: gunakan `utils/smartLogger.js`.
-  - Di script CLI mandiri (seperti `database/migrate.js`): **jangan** import `utils/smartLogger.js` karena akan mencetak banner startup di mode development dan menginisialisasi file log Winston.
+  - Di kode server/Express: gunakan `utils/smartLogger.js` (`debug`/`info`/`warn`/`error`/`fatal`/`http`/`audit`), dan **jangan** import `config/logger.js` langsung.
+  - Event keamanan/admin sensitif (auth, manajemen user, kontrol scraper, rate limit, download log) dicatat via `logger.audit(event, meta)` tanpa password/secret.
+  - Di script CLI mandiri (seperti `database/migrate.js`): tetap **jangan** import `utils/smartLogger.js` agar tidak menginisialisasi transport file `pino-roll`.
 - **Caching (budget VPS 1GB RAM)**:
   - Tier di `config/cache.js`: `HOT` (30m TTL, max 30 keys), `WARM` (30m TTL, max 100 keys), `COLD` (24h TTL, max 100 keys). Item > ~500KB otomatis di-skip.
   - Gunakan `cacheService.getOrFetch(key, fetchFn, tier, ttl)` dan key builder bawaan (`comicKey`, `comicDetailKey`, `chapterKey`, `comicListKey`, `genresKey`, `homepageKey`).
   - Saat data komik/chapter berubah, panggil `cacheService.invalidateComic(...)`, `cacheService.invalidateChapter(...)`, `cacheService.invalidateHomepage()`, atau `statsService.invalidateCache()`.
   - Cache bisa dimatikan saat debugging via `CACHE_ENABLED=false`.
 - **Views**: Gunakan EJS dengan layout dari `views/layouts/` (`main.ejs`, `admin.ejs`, `reader.ejs`). Setting `layout extractScripts` dan `layout extractStyles` aktif di `app.js`.
-- **Environment variables**: Lihat `.env.example` untuk daftar env var (`NODE_ENV`, `PORT`, `MONGODB_URI`, `MONGODB_DBNAME`, `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_USER`, `MYSQL_PASSWORD`, `MYSQL_DATABASE`, `SESSION_SECRET`, `SESSION_MAX_AGE`, `COOKIE_SECURE`, `CACHE_ENABLED`). **Jangan pernah** commit atau menampilkan isi `.env`.
+- **Environment variables**: Lihat `.env.example` untuk daftar env var (`NODE_ENV`, `PORT`, `MONGODB_URI`, `MONGODB_DBNAME`, `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_USER`, `MYSQL_PASSWORD`, `MYSQL_DATABASE`, `SESSION_SECRET`, `SESSION_MAX_AGE`, `COOKIE_SECURE`, `CACHE_ENABLED`, `LOG_LEVEL`, `LOG_DIR`, `LOG_MAX_SIZE`, `LOG_RETENTION_DAYS`, `LOG_ERROR_RETENTION_DAYS`, `SLOW_QUERY_MS`). **Jangan pernah** commit atau menampilkan isi `.env`.
 
 ---
 

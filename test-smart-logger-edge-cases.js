@@ -182,5 +182,5 @@ console.log('');
 console.log('Check above for any ❌ failures');
 console.log('All ✅ means smart logger is robust and production-ready!');
 console.log('');
-console.log('Winston Status:', logger.isHealthy() ? '✅ ACTIVE' : '⚠️  FALLBACK MODE');
+console.log('Pino Status:', logger.isHealthy() ? '✅ ACTIVE' : '⚠️  FALLBACK MODE');
 console.log('='.repeat(70) + '\n');
