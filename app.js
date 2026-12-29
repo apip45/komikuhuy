@@ -47,6 +47,8 @@ logger.info('[APP] Express module loaded');
 const { connectMongoDB } = require('./config/mongo');
 const { createMySQLPool, closeMySQLPool } = require('./config/mysql');
 const { createSessionMiddleware } = require('./config/session');
+const scraperSchedulerService = require('./services/scraperSchedulerService');
+const scraperRunnerService = require('./services/scraperRunnerService');
 const {
   compressionMiddleware,
   securityHeaders,
@@ -258,6 +260,13 @@ const initializeApp = async () => {
     });
     logger.info('[ROUTES] ✓ Global error handler registered');
 
+    // Initialize periodic scraper scheduler (non-blocking failure)
+    try {
+      await scraperSchedulerService.init();
+    } catch (schedulerErr) {
+      logger.error('Failed to initialize scraper scheduler', { err: schedulerErr });
+    }
+
     // ===========================================
     // Start Server
     // ===========================================
@@ -316,6 +325,10 @@ const gracefulShutdown = async (signal) => {
   logger.info(`${signal} received. Starting graceful shutdown...`);
 
   try {
+    // Stop periodic scraper scheduler & any active scraper process
+    scraperSchedulerService.stop();
+    scraperRunnerService.shutdown();
+
     // Close MySQL connection pool
     await closeMySQLPool();
     logger.info('Graceful shutdown completed');
