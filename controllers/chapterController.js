@@ -129,6 +129,24 @@ const ChapterController = {
         ChapterController.prefetchAdjacentChapters(param, navigation);
       }
       
+      // Load comic chapter list for reader chapter switcher (shared warm cache)
+      const chaptersCacheKey = cacheService.comicChaptersKey(param);
+      let rawChapters = cacheService.get(chaptersCacheKey, 'warm');
+      if (!rawChapters) {
+        try {
+          rawChapters = await ChapterModel.findByComicId(chapter.komik_id, 'asc');
+          cacheService.set(chaptersCacheKey, rawChapters, 'warm', 1800);
+        } catch (chapterListErr) {
+          logger.warn(`[CHAPTER_CTRL] Failed to load chapter list for switcher: ${chapterListErr.message}`);
+          rawChapters = [];
+        }
+      }
+      const chapterList = ChapterModel.sortChaptersByNumber(rawChapters, 'desc').map(ch => ({
+        id: ch.id,
+        param: ch.param,
+        label: ch.chapter_label
+      }));
+      
       // Get user from request (if logged in)
       const user = req.user ? req.user.getPublicProfile() : null;
       
@@ -190,6 +208,7 @@ const ChapterController = {
         },
         images,
         pageCount: images.length,
+        chapters: chapterList,
         navigation: {
           prev: navigation.prev ? {
             param: navigation.prev.param,

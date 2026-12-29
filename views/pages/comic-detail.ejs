@@ -59,6 +59,7 @@
               src="<%= comic.thumbnail %>" 
               alt="<%= comic.title %>"
               class="w-full h-full object-cover"
+              referrerpolicy="no-referrer"
               onerror="this.onerror=null; this.src='/images/no-cover.png';"
             >
             <% } else { %>
@@ -74,9 +75,43 @@
         <!-- Comic Info -->
         <div class="flex-1 p-6 md:p-8">
           <!-- Title -->
-          <h1 class="text-2xl md:text-3xl lg:text-4xl font-bold text-white mb-4">
+          <h1 class="text-2xl md:text-3xl lg:text-4xl font-bold text-white mb-3">
             <%= comic.title %>
           </h1>
+
+          <!-- Metadata Badges -->
+          <%
+            const statusVal = (comic.status || '').toLowerCase();
+            const statusBadgeClass = statusVal === 'completed'
+              ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+              : (statusVal === 'hiatus'
+                ? 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+                : 'bg-sky-500/20 text-sky-300 border-sky-500/30');
+          %>
+          <% if (comic.comic_type || comic.status || comic.author || comic.source) { %>
+          <div class="flex flex-wrap items-center gap-2 mb-4 text-xs">
+            <% if (comic.comic_type) { %>
+            <span class="px-2.5 py-1 rounded-md bg-purple-500/20 text-purple-300 border border-purple-500/30 font-semibold uppercase tracking-wide">
+              <%= comic.comic_type %>
+            </span>
+            <% } %>
+            <% if (comic.status) { %>
+            <span class="px-2.5 py-1 rounded-md border font-semibold capitalize <%= statusBadgeClass %>">
+              <%= comic.status %>
+            </span>
+            <% } %>
+            <% if (comic.author) { %>
+            <span class="px-2.5 py-1 rounded-md bg-dark-300 text-gray-300 border border-dark-100">
+              Author: <span class="text-white font-medium"><%= comic.author %></span>
+            </span>
+            <% } %>
+            <% if (comic.source) { %>
+            <span class="px-2.5 py-1 rounded-md bg-dark-300 text-gray-400 border border-dark-100 capitalize">
+              Sumber: <%= comic.source %>
+            </span>
+            <% } %>
+          </div>
+          <% } %>
           
           <!-- Meta Info -->
           <div class="flex flex-wrap items-center gap-4 mb-6 text-sm text-gray-400">
@@ -120,9 +155,11 @@
           <div class="mb-6">
             <div class="flex flex-wrap gap-2">
               <% comic.genres.forEach(function(genre) { %>
-              <span class="px-3 py-1 rounded-full text-sm bg-neon-600/20 text-neon-400 border border-neon-600/30">
+              <a
+                href="/comics?genre=<%= encodeURIComponent(genre) %>"
+                class="px-3 py-1 rounded-full text-sm bg-neon-600/20 text-neon-400 border border-neon-600/30 hover:bg-neon-600/30 hover:text-neon-300 transition-colors">
                 <%= genre %>
-              </span>
+              </a>
               <% }); %>
             </div>
           </div>
@@ -140,6 +177,16 @@
           
           <!-- Action Buttons -->
           <div class="flex flex-wrap gap-3">
+            <% if (typeof lastRead !== 'undefined' && lastRead) { %>
+            <a 
+              href="/resume/<%= comic.param %>" 
+              class="inline-flex items-center gap-2 px-6 py-3 bg-emerald-600 text-white rounded-lg font-semibold hover:bg-emerald-700 transition-colors">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+              </svg>
+              Lanjutkan: <%= lastRead.cachedData?.chapterLabel || lastRead.chapterParam %>
+            </a>
+            <% } %>
             <% if (firstChapter) { %>
             <a 
               href="/comics/<%= comic.param %>/<%= firstChapter.param %>" 
@@ -194,22 +241,38 @@
           <span class="text-sm text-gray-400">(<%= chapterCount %> chapter)</span>
         </div>
         
-        <!-- Sort Toggle -->
-        <div class="flex items-center gap-2">
-          <span class="text-xs text-gray-400">Urutan:</span>
-          <div class="flex rounded-lg overflow-hidden border border-dark-100">
-            <a href="?sort=desc" class="px-3 py-2 text-xs <%= currentSort === 'desc' ? 'bg-neon-600 text-white' : 'bg-dark-300 text-gray-400 hover:bg-dark-200' %> transition-colors flex items-center gap-1">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4h13M3 8h9m-9 4h9m5-4v12m0 0l-4-4m4 4l4-4"/>
-              </svg>
-              Terbaru
-            </a>
-            <a href="?sort=asc" class="px-3 py-2 text-xs <%= currentSort === 'asc' ? 'bg-neon-600 text-white' : 'bg-dark-300 text-gray-400 hover:bg-dark-200' %> transition-colors flex items-center gap-1">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4h13M3 8h9m-9 4h6m4 0l4-4m0 0l4 4m-4-4v12"/>
-              </svg>
-              Terlama
-            </a>
+        <!-- Search & Sort Controls -->
+        <div class="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
+          <% if (chapters.length > 0) { %>
+          <div class="relative">
+            <input
+              type="text"
+              id="chapter-search"
+              placeholder="Cari chapter..."
+              aria-label="Cari chapter"
+              class="w-full sm:w-44 pl-8 pr-3 py-1.5 bg-dark-300 border border-dark-100 rounded-lg text-xs text-white placeholder-gray-500 focus:outline-none focus:border-neon-500"
+            >
+            <svg class="w-4 h-4 text-gray-500 absolute left-2.5 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+            </svg>
+          </div>
+          <% } %>
+          <div class="flex items-center gap-2">
+            <span class="text-xs text-gray-400">Urutan:</span>
+            <div class="flex rounded-lg overflow-hidden border border-dark-100">
+              <a href="?sort=desc" class="px-3 py-2 text-xs <%= currentSort === 'desc' ? 'bg-neon-600 text-white' : 'bg-dark-300 text-gray-400 hover:bg-dark-200' %> transition-colors flex items-center gap-1">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4h13M3 8h9m-9 4h9m5-4v12m0 0l-4-4m4 4l4-4"/>
+                </svg>
+                Terbaru
+              </a>
+              <a href="?sort=asc" class="px-3 py-2 text-xs <%= currentSort === 'asc' ? 'bg-neon-600 text-white' : 'bg-dark-300 text-gray-400 hover:bg-dark-200' %> transition-colors flex items-center gap-1">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4h13M3 8h9m-9 4h6m4 0l4-4m0 0l4 4m-4-4v12"/>
+                </svg>
+                Terlama
+              </a>
+            </div>
           </div>
         </div>
       </div>
@@ -235,7 +298,8 @@
           %>
           <a 
             href="/comics/<%= comic.param %>/<%= chapter.param %>" 
-            class="flex items-center justify-between p-4 <%= isRead ? 'bg-dark-300/30' : '' %> hover:bg-dark-300 transition-colors group">
+            data-chapter-label="<%= (chapter.chapter_label || '').toLowerCase() %>"
+            class="chapter-item flex items-center justify-between p-4 <%= isRead ? 'bg-dark-300/30' : '' %> hover:bg-dark-300 transition-colors group">
             <div class="flex items-center gap-3">
               <!-- Chapter Icon -->
               <div class="w-10 h-10 rounded-lg <%= isRead ? 'bg-green-600/20' : 'bg-dark-300' %> flex items-center justify-center group-hover:bg-neon-600/20 transition-colors">
@@ -279,6 +343,9 @@
           </a>
           <% }); %>
         </div>
+        <div id="chapter-empty-filter" class="hidden p-8 text-center text-sm text-gray-400">
+          Tidak ada chapter yang cocok dengan pencarian.
+        </div>
         <% } %>
       </div>
     </div>
@@ -293,29 +360,35 @@
   </div>
 </section>
 
-<!-- Bookmark Toggle Script -->
+<!-- Chapter Search & Bookmark Toggle Scripts -->
 <script>
 (function() {
   'use strict';
-  
-  console.log('[BOOKMARK] Script loaded - v2');
-  console.log('[BOOKMARK] User logged in:', <%= JSON.stringify(user !== null && user !== undefined) %>);
-  
-  const bookmarkBtn = document.getElementById('bookmark-btn');
-  
-  console.log('[BOOKMARK] Looking for button...');
-  console.log('[BOOKMARK] Button found:', bookmarkBtn !== null);
-  
-  if (!bookmarkBtn) {
-    console.log('[BOOKMARK] Button not found - user might not be logged in or button missing');
-    return;
+
+  // Client-side chapter filter
+  const chapterSearch = document.getElementById('chapter-search');
+  const chapterEmpty = document.getElementById('chapter-empty-filter');
+  if (chapterSearch) {
+    const items = Array.from(document.querySelectorAll('.chapter-item'));
+    chapterSearch.addEventListener('input', function() {
+      const q = this.value.trim().toLowerCase();
+      let visibleCount = 0;
+      items.forEach(function(item) {
+        const label = item.dataset.chapterLabel || item.textContent.toLowerCase();
+        const match = !q || label.includes(q);
+        item.classList.toggle('hidden', !match);
+        if (match) visibleCount++;
+      });
+      if (chapterEmpty) {
+        chapterEmpty.classList.toggle('hidden', visibleCount > 0);
+      }
+    });
   }
   
-  console.log('[BOOKMARK] System initialized successfully');
-  console.log('[BOOKMARK] Button data:', {
-    comicParam: bookmarkBtn.dataset.comicParam,
-    isBookmarked: bookmarkBtn.dataset.bookmarked
-  });
+  const bookmarkBtn = document.getElementById('bookmark-btn');
+  if (!bookmarkBtn) {
+    return;
+  }
   
   const bookmarkText = document.getElementById('bookmark-text');
   const bookmarkIcon = bookmarkBtn.querySelector('svg');
@@ -327,70 +400,39 @@
     const comicParam = this.dataset.comicParam;
     const isBookmarked = this.dataset.bookmarked === 'true';
     
-    console.log('[BOOKMARK] ===== BUTTON CLICKED =====');
-    console.log('[BOOKMARK] Comic:', comicParam);
-    console.log('[BOOKMARK] Currently bookmarked:', isBookmarked);
-    
     // Disable button during request
     this.disabled = true;
     this.style.opacity = '0.6';
     this.style.cursor = 'wait';
     
     try {
-      let response;
-      const apiUrl = `/api/bookmarks/${comicParam}`;
-      
-      if (isBookmarked) {
-        // Remove bookmark
-        console.log('[BOOKMARK] Sending DELETE request to:', apiUrl);
-        response = await fetch(apiUrl, {
-          method: 'DELETE',
-          headers: {
-            'Content-Type': 'application/json',
-            'Accept': 'application/json'
-          },
-          credentials: 'same-origin'
-        });
-      } else {
-        // Add bookmark
-        console.log('[BOOKMARK] Sending POST request to:', apiUrl);
-        response = await fetch(apiUrl, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Accept': 'application/json'
-          },
-          credentials: 'same-origin'
-        });
-      }
-      
-      console.log('[BOOKMARK] Response status:', response.status);
-      console.log('[BOOKMARK] Response ok:', response.ok);
+      const apiUrl = `/api/bookmarks/${encodeURIComponent(comicParam)}`;
+      const response = await fetch(apiUrl, {
+        method: isBookmarked ? 'DELETE' : 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json'
+        },
+        credentials: 'same-origin'
+      });
       
       if (!response.ok) {
         const errorText = await response.text();
-        console.error('[BOOKMARK] Error response:', errorText);
         throw new Error(`HTTP ${response.status}: ${errorText}`);
       }
       
       const data = await response.json();
-      console.log('[BOOKMARK] Response data:', data);
       
       if (data.status === 'success') {
-        // Toggle state
         const newIsBookmarked = !isBookmarked;
         this.dataset.bookmarked = newIsBookmarked.toString();
         
-        console.log('[BOOKMARK] Updating UI, new state:', newIsBookmarked);
-        
-        // Update UI
         if (newIsBookmarked) {
           this.classList.remove('bg-dark-300', 'text-gray-300');
           this.classList.add('bg-neon-600', 'text-white');
           bookmarkText.textContent = 'Bookmarked';
           bookmarkIcon.setAttribute('fill', 'currentColor');
           this.title = 'Hapus dari bookmark';
-          
           showMessage('✓ Ditambahkan ke bookmark', 'success');
         } else {
           this.classList.remove('bg-neon-600', 'text-white');
@@ -398,32 +440,23 @@
           bookmarkText.textContent = 'Bookmark';
           bookmarkIcon.setAttribute('fill', 'none');
           this.title = 'Tambahkan ke bookmark';
-          
           showMessage('Dihapus dari bookmark', 'info');
         }
-        
-        console.log('[BOOKMARK] UI updated successfully');
       } else {
-        console.error('[BOOKMARK] API returned error:', data.message);
         showMessage(data.message || 'Terjadi kesalahan', 'error');
       }
       
     } catch (error) {
-      console.error('[BOOKMARK] Exception caught:', error);
-      console.error('[BOOKMARK] Error stack:', error.stack);
+      console.error('Gagal memproses bookmark:', error);
       showMessage('Gagal memproses bookmark: ' + error.message, 'error');
     } finally {
-      // Re-enable button
       this.disabled = false;
       this.style.opacity = '1';
       this.style.cursor = 'pointer';
-      console.log('[BOOKMARK] Request completed');
     }
   });
   
-  // Show message function
   function showMessage(text, type = 'info') {
-    console.log('[BOOKMARK] Showing message:', text, type);
     const messageEl = document.createElement('div');
     messageEl.style.cssText = `
       position: fixed;
@@ -448,7 +481,5 @@
       setTimeout(() => messageEl.remove(), 300);
     }, 3000);
   }
-  
-  console.log('[BOOKMARK] Event listener attached to button');
 })();
 </script>

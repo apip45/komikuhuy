@@ -13,6 +13,7 @@ const logger = require('../utils/smartLogger');
 const ComicModel = require('../models/mysql/comic.model');
 const statsService = require('../services/statsService');
 const User = require('../models/mongo/User');
+const ReadingHistory = require('../models/mongo/ReadingHistory');
 const { cacheService } = require('../services/cacheService');
 
 /**
@@ -41,9 +42,9 @@ const getHomePage = async (req, res, next) => {
         logger.debug('[INDEX] Cache MISS: Fetching homepage data from database');
         logger.info('Homepage cache MISS - fetching from database');
         
-        // Fetch featured comics and latest updates in parallel
+        // Fetch featured comics (by chapter count) and latest updates in parallel
         const [featuredComics, latestUpdates] = await Promise.all([
-          ComicModel.findAll({ limit: 12, offset: 0 }),
+          ComicModel.findFeatured(12),
           ComicModel.findAll({ limit: 10, offset: 0 })
         ]);
         
@@ -81,18 +82,23 @@ const getHomePage = async (req, res, next) => {
       300 // 5 minutes TTL - balance between freshness and performance
     );
     
-    // Check if we got data from cache
-    if (cacheService.get(cacheKey, 'warm')) {
-      logger.debug('[INDEX] Cache HIT: Using cached homepage data');
-      logger.info('Homepage cache HIT');
-    }
-    
     const { featuredComics, latestUpdates, stats } = homepageData;
+    
+    // Fetch personalized "Continue Reading" outside the shared cache
+    let continueReading = [];
+    if (req.user) {
+      try {
+        continueReading = await ReadingHistory.findByUser(req.user._id, { limit: 6, skip: 0 });
+      } catch (historyError) {
+        logger.warn(`Failed to fetch continue reading list: ${historyError.message}`);
+      }
+    }
     
     res.render('pages/home', {
       title: 'AF-Komik - Baca Komik Online',
       currentPage: 'home',
       user: user,
+      continueReading: continueReading,
       featuredComics: featuredComics,
       latestUpdates: latestUpdates,
       stats: stats

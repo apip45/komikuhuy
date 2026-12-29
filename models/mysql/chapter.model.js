@@ -25,34 +25,78 @@ const { query } = require('../../config/mysql');
 const logger = require('../../utils/smartLogger');
 
 /**
+ * Extract numeric chapter value from label (fallback to param) for reliable sorting.
+ * Handles decimals such as "Chapter 12.5" or "chapter-12-5".
+ *
+ * @param {string} chapterLabel - Display label (e.g., "Chapter 12.5")
+ * @param {string} chapterParam - URL slug fallback (e.g., "chapter-12-5")
+ * @returns {number}
+ */
+function extractChapterNumber(chapterLabel, chapterParam = '') {
+  const fromLabel = typeof chapterLabel === 'string'
+    ? chapterLabel.match(/(\d+(?:\.\d+)?)/)
+    : null;
+  if (fromLabel) {
+    return parseFloat(fromLabel[1]);
+  }
+
+  const fromParam = typeof chapterParam === 'string'
+    ? chapterParam.match(/(\d+(?:[.-]\d+)?)/)
+    : null;
+  if (fromParam) {
+    return parseFloat(fromParam[1].replace('-', '.'));
+  }
+
+  return 0;
+}
+
+/**
+ * Return a shallow-copied array of chapters sorted by chapter number.
+ * Falls back to numeric id for tie-breaking.
+ *
+ * @param {Array<Object>} chapters - Chapter records
+ * @param {'asc'|'desc'} order - Sort direction (default: 'desc')
+ * @returns {Array<Object>}
+ */
+function sortChaptersByNumber(chapters, order = 'desc') {
+  if (!Array.isArray(chapters)) return [];
+  const direction = order === 'asc' ? 1 : -1;
+
+  return [...chapters].sort((a, b) => {
+    const numA = extractChapterNumber(a?.chapter_label, a?.param);
+    const numB = extractChapterNumber(b?.chapter_label, b?.param);
+    if (numA !== numB) {
+      return (numA - numB) * direction;
+    }
+    return ((a?.id || 0) - (b?.id || 0)) * direction;
+  });
+}
+
+/**
  * Chapter model with database operations
  */
 const ChapterModel = {
+  extractChapterNumber,
+  sortChaptersByNumber,
   
   /**
    * Find all chapters for a specific comic
    * 
-   * Retrieves chapter list for a comic, ordered by ID descending
-   * (newest chapters first). Used for chapter list on comic detail page.
-   * 
-   * SQL Query:
-   * SELECT id, komik_id, param, chapter_label, release_date, created_at
-   * FROM chapter
-   * WHERE komik_id = ?
-   * ORDER BY id DESC
+   * Retrieves chapter list for a comic, sorted by chapter number
+   * (descending by default). Used for chapter list on comic detail page.
    * 
    * @param {number} comicId - The comic's database ID
+   * @param {'asc'|'desc'} order - Sort direction (default: 'desc')
    * @returns {Promise<Array>} Array of chapter objects
    */
-  async findByComicId(comicId) {
+  async findByComicId(comicId, order = 'desc') {
     const startTime = Date.now();
     
-    logger.debug(`[CHAPTER_MODEL] findByComicId() - Fetching chapters for comic ID: ${comicId}`, { comicId });
+    logger.debug(`[CHAPTER_MODEL] findByComicId() - Fetching chapters for comic ID: ${comicId}`, { comicId, order });
     logger.debug(`Chapter.findByComicId: comicId=${comicId}`);
     
     try {
-      // SQL: Get all chapters for a comic
-      // ORDER BY id DESC assumes higher ID = newer chapter
+      // SQL: Get all chapters for a comic (sorted by chapter number in JS)
       const sql = `
         SELECT 
           id, 
@@ -67,12 +111,13 @@ const ChapterModel = {
       `;
       
       const results = await query(sql, [comicId]);
+      const sorted = sortChaptersByNumber(results, order);
       const duration = Date.now() - startTime;
       
-      logger.debug(`[CHAPTER_MODEL] findByComicId() - Found ${results.length} chapters (${duration}ms)`);
-      logger.info(`Chapter.findByComicId: ${results.length} chapters in ${duration}ms`);
+      logger.debug(`[CHAPTER_MODEL] findByComicId() - Found ${sorted.length} chapters (${duration}ms)`);
+      logger.info(`Chapter.findByComicId: ${sorted.length} chapters in ${duration}ms`);
       
-      return results;
+      return sorted;
       
     } catch (error) {
       logger.error(`[CHAPTER_MODEL] findByComicId() - Error: ${error.message}`);
@@ -228,37 +273,23 @@ const ChapterModel = {
         return { prev: null, next: null };
       }
       
-      // Extract chapter number from label for proper sorting
-      const extractChapterNumber = (chapterLabel) => {
-        if (!chapterLabel) return 0;
-        const match = chapterLabel.match(/(\d+(?:\.\d+)?)/); 
-        return match ? parseFloat(match[1]) : 0;
-      };
-      
       // Sort chapters by chapter number (ascending)
-      allChapters.sort((a, b) => {
-        const numA = extractChapterNumber(a.chapter_label);
-        const numB = extractChapterNumber(b.chapter_label);
-        return numA - numB;
-      });
+      const sortedChapters = sortChaptersByNumber(allChapters, 'asc');
       
       // Find current chapter index
-      const currentIndex = allChapters.findIndex(ch => ch.id === currentChapterId);
+      const currentIndex = sortedChapters.findIndex(ch => ch.id === currentChapterId);
       
       if (currentIndex === -1) {
         logger.debug(`[CHAPTER_MODEL] Current chapter not found in list`);
         return { prev: null, next: null };
       }
       
-      const prev = currentIndex > 0 ? allChapters[currentIndex - 1] : null;
-      const next = currentIndex < allChapters.length - 1 ? allChapters[currentIndex + 1] : null;
+      const prev = currentIndex > 0 ? sortedChapters[currentIndex - 1] : null;
+      const next = currentIndex < sortedChapters.length - 1 ? sortedChapters[currentIndex + 1] : null;
       
       const duration = Date.now() - startTime;
       
       logger.debug(`[CHAPTER_MODEL] getNavigation() - Prev: ${prev ? prev.param : 'none'}, Next: ${next ? next.param : 'none'} (${duration}ms)`);
-      logger.info(`Chapter.getNavigation: prev=${prev?.param || 'none'}, next=${next?.param || 'none'} in ${duration}ms`);
-      
-      return { prev, next };
       logger.info(`Chapter.getNavigation: prev=${prev?.param || 'none'}, next=${next?.param || 'none'} in ${duration}ms`);
       
       return { prev, next };
@@ -328,7 +359,6 @@ const ChapterModel = {
         FROM chapter
         WHERE komik_id = ?
         ORDER BY id ASC
-        LIMIT 1
       `;
       
       const results = await query(sql, [comicId]);
@@ -340,10 +370,12 @@ const ChapterModel = {
         return null;
       }
       
-      logger.debug(`[CHAPTER_MODEL] getFirstChapter() - Found: ${results[0].param} (${duration}ms)`);
-      logger.info(`Chapter.getFirstChapter: ${results[0].param} in ${duration}ms`);
+      const firstChapter = sortChaptersByNumber(results, 'asc')[0] || null;
       
-      return results[0];
+      logger.debug(`[CHAPTER_MODEL] getFirstChapter() - Found: ${firstChapter.param} (${duration}ms)`);
+      logger.info(`Chapter.getFirstChapter: ${firstChapter.param} in ${duration}ms`);
+      
+      return firstChapter;
       
     } catch (error) {
       logger.error(`[CHAPTER_MODEL] getFirstChapter() - Error: ${error.message}`);

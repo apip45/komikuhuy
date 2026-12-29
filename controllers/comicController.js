@@ -21,9 +21,31 @@
 const logger = require('../utils/smartLogger');
 const ComicModel = require('../models/mysql/comic.model');
 const ChapterModel = require('../models/mysql/chapter.model');
-const { ReadChapter, Bookmark } = require('../models/mongo');
+const { ReadChapter, Bookmark, ReadingHistory } = require('../models/mongo');
 const { ok, notFound, badRequest, serverError } = require('../utils/apiResponse');
 const { cacheService } = require('../services/cacheService');
+
+const ALLOWED_TYPES = ['manga', 'manhwa', 'manhua'];
+const ALLOWED_STATUSES = ['ongoing', 'completed', 'hiatus'];
+const ALLOWED_SORTS = ['latest', 'newest', 'title_asc', 'title_desc'];
+
+function parseComicFilters(query = {}) {
+  const keyword = typeof (query.search || query.q) === 'string'
+    ? (query.search || query.q).trim()
+    : '';
+  const genre = typeof query.genre === 'string' ? query.genre.trim() : '';
+  const rawType = typeof query.type === 'string' ? query.type.trim().toLowerCase() : '';
+  const rawStatus = typeof query.status === 'string' ? query.status.trim().toLowerCase() : '';
+  const rawSort = typeof query.sort === 'string' ? query.sort.trim().toLowerCase() : 'latest';
+
+  return {
+    keyword,
+    genre,
+    type: ALLOWED_TYPES.includes(rawType) ? rawType : '',
+    status: ALLOWED_STATUSES.includes(rawStatus) ? rawStatus : '',
+    sort: ALLOWED_SORTS.includes(rawSort) ? rawSort : 'latest'
+  };
+}
 
 /**
  * Comic controller with web and API handlers
@@ -61,10 +83,9 @@ const ComicController = {
       const offset = (page - 1) * limit;
       
       // Parse search and filter parameters
-      const keyword = req.query.search || req.query.q || '';
-      const genre = req.query.genre || '';
+      const { keyword, genre, type, status, sort } = parseComicFilters(req.query);
       
-      logger.debug(`[COMIC_CTRL] Params: page=${page}, keyword="${keyword}", genre="${genre}"`);
+      logger.debug(`[COMIC_CTRL] Params: page=${page}, keyword="${keyword}", genre="${genre}", type="${type}", status="${status}", sort="${sort}"`);
       
       // Fetch genres from cache (HOT tier, rarely changes)
       const allGenres = await cacheService.getOrFetch(
@@ -81,6 +102,9 @@ const ComicController = {
       const filters = {};
       if (keyword) filters.keyword = keyword;
       if (genre) filters.genre = genre;
+      if (type) filters.type = type;
+      if (status) filters.status = status;
+      if (sort && sort !== 'latest') filters.sort = sort;
       
       const cacheKey = cacheService.comicListKey(page, limit, filters);
       
@@ -93,8 +117,8 @@ const ComicController = {
           
           // Fetch comics with search and filter
           const [comics, total] = await Promise.all([
-            ComicModel.searchAndFilter({ keyword, genre, limit, offset }),
-            ComicModel.countSearchResults({ keyword, genre })
+            ComicModel.searchAndFilter({ keyword, genre, type, status, sort, limit, offset }),
+            ComicModel.countSearchResults({ keyword, genre, type, status })
           ]);
           
           return { comics, total };
@@ -123,7 +147,10 @@ const ComicController = {
         allGenres,
         search: {
           keyword,
-          genre
+          genre,
+          type,
+          status,
+          sort
         },
         pagination: {
           current: page,
@@ -215,34 +242,12 @@ const ComicController = {
         logger.debug(`[COMIC_CTRL] Cache HIT: ${chaptersCacheKey} (${chapters.length} items)`);
       }
       
-      // Extract chapter number from label for proper sorting
-      // Supports formats like: "Chapter 1", "Chapter 1.1", "Chapter 1.5", etc.
-      const extractChapterNumber = (chapterLabel) => {
-        if (!chapterLabel) return 0;
-        // Match numbers including decimals (e.g., "Chapter 1.5" -> 1.5)
-        const match = chapterLabel.match(/(\d+(?:\.\d+)?)/);
-        return match ? parseFloat(match[1]) : 0;
-      };
-      
       // Sort a shallow copy so cached array (useClones: false) is never mutated in-place
-      const sortedChapters = [...chapters].sort((a, b) => {
-        const numA = extractChapterNumber(a.chapter_label);
-        const numB = extractChapterNumber(b.chapter_label);
-        
-        // Apply user's sort preference
-        if (sort === 'asc') {
-          return numA - numB; // Ascending: 1, 1.1, 1.2, 2, ...
-        } else {
-          return numB - numA; // Descending: 100, 99, 2, 1.2, 1.1, 1
-        }
-      });
+      const normalizedSort = sort === 'asc' ? 'asc' : 'desc';
+      const sortedChapters = ChapterModel.sortChaptersByNumber(chapters, normalizedSort);
       
       // First chapter should always be the one with lowest chapter number
-      const firstChapter = sortedChapters.length > 0 ? sortedChapters.reduce((min, ch) => {
-        const minNum = extractChapterNumber(min.chapter_label);
-        const chNum = extractChapterNumber(ch.chapter_label);
-        return chNum < minNum ? ch : min;
-      }, sortedChapters[0]) : null;
+      const firstChapter = ChapterModel.sortChaptersByNumber(chapters, 'asc')[0] || null;
       
       logger.debug(`[COMIC_CTRL] Found comic "${comic.title}" with ${sortedChapters.length} chapters`);
       logger.info(`Comic detail: "${comic.title}" - ${sortedChapters.length} chapters`);
@@ -250,21 +255,23 @@ const ComicController = {
       // Get user from request (if logged in)
       const user = req.user ? req.user.getPublicProfile() : null;
       
-      // Fetch read chapters and bookmark status for logged-in users
+      // Fetch read chapters, bookmark status, and last read chapter for logged-in users
       let readChapterIds = [];
       let isBookmarked = false;
+      let lastRead = null;
       
       if (req.user) {
         try {
-          [readChapterIds, isBookmarked] = await Promise.all([
+          [readChapterIds, isBookmarked, lastRead] = await Promise.all([
             ReadChapter.getReadChapterIds(req.user._id, comic.id),
-            Bookmark.isBookmarked(req.user._id, param)
+            Bookmark.isBookmarked(req.user._id, param),
+            ReadingHistory.getLastRead(req.user._id, param.toLowerCase())
           ]);
-          logger.debug(`[COMIC_CTRL] User has read ${readChapterIds.length} chapters, bookmarked: ${isBookmarked}`);
+          logger.debug(`[COMIC_CTRL] User has read ${readChapterIds.length} chapters, bookmarked: ${isBookmarked}, lastRead: ${lastRead?.chapterParam || 'none'}`);
         } catch (error) {
           logger.error(`[COMIC_CTRL] Failed to fetch read chapters or bookmark status: ${error.message}`);
           logger.error(`Failed to fetch read chapters or bookmark status: ${error.message}`);
-          // Continue without read status (defaults remain: [], false)
+          // Continue without read status (defaults remain: [], false, null)
         }
       }
       
@@ -276,9 +283,10 @@ const ComicController = {
         comic,
         chapters: sortedChapters,
         firstChapter,
+        lastRead,
         chapterCount: sortedChapters.length,
         readChapterIds,
-        currentSort: sort,
+        currentSort: normalizedSort,
         isBookmarked,
         query: req.query
       });
@@ -583,15 +591,17 @@ const ComicController = {
       const limit = Math.min(50, Math.max(1, parseInt(req.query.limit) || 20));
       const offset = (page - 1) * limit;
       
-      const keyword = req.query.search || req.query.q || '';
-      const genre = req.query.genre || '';
+      const { keyword, genre, type, status, sort } = parseComicFilters(req.query);
       
-      logger.debug(`[COMIC_CTRL] API Search: keyword="${keyword}", genre="${genre}", page=${page}`);
+      logger.debug(`[COMIC_CTRL] API Search: keyword="${keyword}", genre="${genre}", type="${type}", status="${status}", sort="${sort}", page=${page}`);
       
       // Build cache key with filters
       const filters = {};
       if (keyword) filters.keyword = keyword;
       if (genre) filters.genre = genre;
+      if (type) filters.type = type;
+      if (status) filters.status = status;
+      if (sort && sort !== 'latest') filters.sort = sort;
       
       const cacheKey = cacheService.comicListKey(page, limit, filters);
       
@@ -600,12 +610,12 @@ const ComicController = {
         cacheKey,
         async () => {
           logger.debug(`[COMIC_CTRL] API Search: Cache MISS: ${cacheKey}`);
-          logger.info(`Comic search cache MISS - keyword: ${keyword}, genre: ${genre}`);
+          logger.info(`Comic search cache MISS - keyword: ${keyword}, genre: ${genre}, type: ${type}, status: ${status}, sort: ${sort}`);
           
           // Search and filter
           const [comics, total] = await Promise.all([
-            ComicModel.searchAndFilter({ keyword, genre, limit, offset }),
-            ComicModel.countSearchResults({ keyword, genre })
+            ComicModel.searchAndFilter({ keyword, genre, type, status, sort, limit, offset }),
+            ComicModel.countSearchResults({ keyword, genre, type, status })
           ]);
           
           return { comics, total };
@@ -626,7 +636,10 @@ const ComicController = {
         comics,
         search: {
           keyword,
-          genre
+          genre,
+          type,
+          status,
+          sort
         },
         pagination: {
           current: page,

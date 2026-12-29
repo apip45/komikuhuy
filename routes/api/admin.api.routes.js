@@ -24,8 +24,7 @@ const express = require('express');
 const router = express.Router();
 
 // Middleware
-const { isAuthenticatedAPI } = require('../../middlewares/isAuthenticated');
-const { isAdminAPI } = require('../../middlewares/isAdmin');
+const { isAuthenticatedAPI, isAdminAPI } = require('../../middlewares');
 
 // Controllers
 const { 

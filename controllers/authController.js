@@ -40,6 +40,24 @@ const {
   serverError 
 } = require('../utils/apiResponse');
 
+/**
+ * Validate and sanitize redirect target so only internal app paths are allowed.
+ * Rejects protocol-relative URLs, external origins, control chars, and auth pages.
+ *
+ * @param {any} rawPath - Candidate redirect path
+ * @returns {string|null} Safe internal path or null
+ */
+const getSafeRedirectPath = (rawPath) => {
+  if (typeof rawPath !== 'string') return null;
+  const trimmed = rawPath.trim();
+  if (!trimmed) return null;
+  if (!trimmed.startsWith('/')) return null;
+  if (trimmed.startsWith('//') || trimmed.startsWith('/\\')) return null;
+  if (/[\r\n]/.test(trimmed)) return null;
+  if (/^\/(login|register)(\/|\?|$)/i.test(trimmed)) return null;
+  return trimmed;
+};
+
 // ===========================================
 // WEB CONTROLLERS (EJS Views)
 // ===========================================
@@ -56,17 +74,20 @@ const getLoginPage = (req, res) => {
   // If already logged in, redirect to home or intended destination
   if (req.session && req.session.userId) {
     logger.debug('[AUTH] User already logged in, redirecting to home');
-    return res.redirect('/');
+    const safeTarget = getSafeRedirectPath(req.query.redirect) || '/';
+    return res.redirect(safeTarget);
   }
   
   // Get any flash messages or errors
   const error = req.query.error || null;
   const success = req.query.success || null;
+  const redirect = getSafeRedirectPath(req.query.redirect) || getSafeRedirectPath(req.session?.returnTo) || '';
   
   res.render('pages/login', {
     title: 'Login - AF-Komik',
     error: error,
-    success: success
+    success: success,
+    redirect: redirect
   });
 };
 
@@ -228,7 +249,12 @@ const loginWeb = async (req, res) => {
   logger.debug('[AUTH] Processing web login...');
   
   try {
-    const { email, password, remember } = req.body;
+    const { email, password, remember, redirect } = req.body;
+    const safeRedirect = getSafeRedirectPath(redirect);
+    const buildLoginErrorUrl = (msg) => {
+      const qs = `error=${encodeURIComponent(msg)}`;
+      return safeRedirect ? `/login?${qs}&redirect=${encodeURIComponent(safeRedirect)}` : `/login?${qs}`;
+    };
     
     // ===========================================
     // Input Validation
@@ -236,7 +262,7 @@ const loginWeb = async (req, res) => {
     
     if (!email || !password) {
       logger.debug('[AUTH] ✗ Login failed: Missing credentials');
-      return res.redirect('/login?error=' + encodeURIComponent('Email and password are required'));
+      return res.redirect(buildLoginErrorUrl('Email and password are required'));
     }
     
     // ===========================================
@@ -250,14 +276,14 @@ const loginWeb = async (req, res) => {
     if (!user) {
       logger.debug('[AUTH] ✗ Login failed: User not found');
       logger.warn(`Failed login attempt - user not found: ${email}`);
-      return res.redirect('/login?error=' + encodeURIComponent('Invalid email or password'));
+      return res.redirect(buildLoginErrorUrl('Invalid email or password'));
     }
     
     // Check if account is active
     if (!user.isActive) {
       logger.debug('[AUTH] ✗ Login failed: Account deactivated');
       logger.warn(`Login attempt on deactivated account: ${email}`);
-      return res.redirect('/login?error=' + encodeURIComponent('Your account has been deactivated'));
+      return res.redirect(buildLoginErrorUrl('Your account has been deactivated'));
     }
     
     // ===========================================
@@ -270,7 +296,7 @@ const loginWeb = async (req, res) => {
     if (!isPasswordValid) {
       logger.debug('[AUTH] ✗ Login failed: Invalid password');
       logger.warn(`Failed login attempt - wrong password: ${email}`);
-      return res.redirect('/login?error=' + encodeURIComponent('Invalid email or password'));
+      return res.redirect(buildLoginErrorUrl('Invalid email or password'));
     }
     
     // ===========================================
@@ -301,8 +327,8 @@ const loginWeb = async (req, res) => {
     // Redirect
     // ===========================================
     
-    // Redirect to original destination or home
-    const returnTo = req.session.returnTo || '/';
+    // Redirect to validated redirect target, session returnTo, or home
+    const returnTo = safeRedirect || getSafeRedirectPath(req.session.returnTo) || '/';
     delete req.session.returnTo; // Clean up
     
     logger.debug(`[AUTH] Redirecting to: ${returnTo}`);
@@ -810,6 +836,9 @@ const getUserStats = async (req, res) => {
 // ===========================================
 
 module.exports = {
+  // Helpers
+  getSafeRedirectPath,
+
   // Web controllers
   getLoginPage,
   getRegisterPage,
