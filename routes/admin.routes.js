@@ -134,6 +134,24 @@ router.get('/scraper/progress', ScraperAdminController.getProgress.bind(ScraperA
 router.post('/scraper/reset-progress', ScraperAdminController.resetProgress.bind(ScraperAdminController));
 
 /**
+ * POST /admin/scraper/schedule
+ * Update periodic scraper schedule
+ */
+router.post('/scraper/schedule', ScraperAdminController.updateSchedule.bind(ScraperAdminController));
+
+/**
+ * POST /admin/scraper/schedule/toggle
+ * Quickly enable or pause periodic scraper schedule
+ */
+router.post('/scraper/schedule/toggle', ScraperAdminController.toggleSchedule.bind(ScraperAdminController));
+
+/**
+ * POST /admin/scraper/schedule/run-now
+ * Trigger periodic scraper immediately using saved schedule options
+ */
+router.post('/scraper/schedule/run-now', ScraperAdminController.runScheduleNow.bind(ScraperAdminController));
+
+/**
  * POST /admin/stats/refresh
  * Manually refresh statistics cache
  */

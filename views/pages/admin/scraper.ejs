@@ -4,8 +4,23 @@
   // Determine current status from server-side data
   var isFullRunning = status && status.full && status.full.status === 'running';
   var isLatestRunning = status && status.latest && status.latest.status === 'running';
-  var isRunning = isFullRunning || isLatestRunning;
-  var runningType = isFullRunning ? 'Full' : (isLatestRunning ? 'Latest' : null);
+  var isRunning = Boolean((status && status.running) || isFullRunning || isLatestRunning);
+  var activeTypeRaw = (status && status.activeJob && status.activeJob.type) || (isFullRunning ? 'full' : (isLatestRunning ? 'latest' : null));
+  var typeLabels = { full: 'Full', latest: 'Latest', scheduled: 'Periodic', 'fix-chapters': 'Fix Chapters', 'single-comic': 'Single Comic' };
+  var runningType = activeTypeRaw ? (typeLabels[activeTypeRaw] || activeTypeRaw) : null;
+
+  var schedState = (typeof scheduleStatus !== 'undefined' && scheduleStatus) ? scheduleStatus : {};
+  var schedDoc = schedState.schedule || {};
+  var schedConfig = schedDoc.config || {};
+  var schedOpts = schedDoc.scraperOptions || {};
+  var schedEnabled = Boolean(schedState.enabled);
+  var schedKillOk = schedState.killSwitchEnabled !== false;
+  var schedActive = Boolean(schedState.active);
+  var schedType = schedDoc.scheduleType || 'daily';
+  var schedTz = schedDoc.timezone || 'Asia/Jakarta';
+  var schedTimes = Array.isArray(schedConfig.times) && schedConfig.times.length > 0 ? schedConfig.times.join(', ') : '07:00';
+  var schedSources = Array.isArray(schedOpts.sources) && schedOpts.sources.length > 0 ? schedOpts.sources : ['shinigami'];
+  var schedHistory = Array.isArray(schedDoc.history) ? schedDoc.history.slice().reverse() : [];
 %>
 
 <!-- Header -->
@@ -34,6 +49,10 @@
       Single comic scraper started successfully!
     <% } else if (query.success === 'stopped') { %>
       Scraper stopped successfully!
+    <% } else if (query.success === 'schedule_updated') { %>
+      Periodic scraper schedule updated!
+    <% } else if (query.success === 'schedule_run_started') { %>
+      Periodic scraper started!
     <% } else { %>
       Operation completed successfully!
     <% } %>
@@ -324,7 +343,309 @@
   
 </div>
 
-<!-- Script to sync source selector & load progress info -->
+<!-- Periodic Auto-Scraper Schedule Panel -->
+<div class="card p-6 mt-6">
+  <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-dark-100">
+    <div>
+      <div class="flex flex-wrap items-center gap-3">
+        <h3 class="text-xl font-bold text-white">Periodic Auto-Scraper</h3>
+        <span
+          id="schedule-status-badge"
+          class="px-2.5 py-0.5 text-xs font-semibold rounded-full border <%= !schedKillOk ? 'bg-amber-900/40 text-amber-300 border-amber-500/40' : (schedActive ? 'bg-emerald-900/40 text-emerald-300 border-emerald-500/40' : 'bg-dark-300 text-gray-300 border-dark-100') %>"
+        >
+          <%= !schedKillOk ? 'KILL-SWITCH OFF' : (schedActive ? 'ACTIVE' : 'PAUSED') %>
+        </span>
+      </div>
+      <p id="schedule-description" class="text-sm text-gray-400 mt-1">
+        <%= schedState.description || 'Setiap hari pukul 07:00 WIB' %>
+      </p>
+      <p class="text-xs text-gray-500 mt-1">
+        Jadwal berikutnya:
+        <span id="schedule-next-run" class="text-neon-400 font-mono">
+          <%= schedState.nextRunAt ? new Date(schedState.nextRunAt).toLocaleString('id-ID', { timeZone: schedTz }) : '-' %>
+        </span>
+      </p>
+    </div>
+
+    <div class="flex flex-wrap gap-2">
+      <button
+        type="button"
+        id="schedule-toggle-btn"
+        data-enabled="<%= schedEnabled ? 'true' : 'false' %>"
+        class="px-4 py-2 rounded-lg text-sm font-medium transition-colors <%= schedEnabled ? 'bg-amber-600 hover:bg-amber-700 text-white' : 'bg-emerald-600 hover:bg-emerald-700 text-white' %>"
+      >
+        <%= schedEnabled ? 'Nonaktifkan Jadwal' : 'Aktifkan Jadwal' %>
+      </button>
+      <button
+        type="button"
+        id="schedule-run-now-btn"
+        <%= isRunning ? 'disabled' : '' %>
+        class="px-4 py-2 rounded-lg text-sm font-medium bg-neon-600 hover:bg-neon-700 disabled:bg-gray-600 disabled:cursor-not-allowed text-white transition-colors"
+      >
+        Jalankan Sekarang
+      </button>
+    </div>
+  </div>
+
+  <div id="schedule-feedback" class="hidden mt-4 p-3 rounded-lg text-sm"></div>
+
+  <form id="periodic-schedule-form" class="mt-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
+    <!-- Left: Timing -->
+    <div class="lg:col-span-6 space-y-4">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div>
+          <label for="schedule-type" class="block text-sm text-gray-300 mb-1">Mode Jadwal</label>
+          <select
+            id="schedule-type"
+            name="scheduleType"
+            class="w-full px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white text-sm focus:outline-none focus:border-neon-500"
+          >
+            <option value="daily" <%= schedType === 'daily' ? 'selected' : '' %>>Setiap Hari (Jam Tertentu)</option>
+            <option value="every_hours" <%= schedType === 'every_hours' ? 'selected' : '' %>>Setiap N Jam</option>
+            <option value="every_minutes" <%= schedType === 'every_minutes' ? 'selected' : '' %>>Setiap N Menit (min. 15)</option>
+            <option value="cron" <%= schedType === 'cron' ? 'selected' : '' %>>Custom Cron (5-field)</option>
+          </select>
+        </div>
+
+        <div>
+          <label for="schedule-timezone" class="block text-sm text-gray-300 mb-1">Timezone</label>
+          <select
+            id="schedule-timezone"
+            name="timezone"
+            class="w-full px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white text-sm focus:outline-none focus:border-neon-500"
+          >
+            <option value="Asia/Jakarta" <%= schedTz === 'Asia/Jakarta' ? 'selected' : '' %>>Asia/Jakarta (WIB)</option>
+            <option value="Asia/Makassar" <%= schedTz === 'Asia/Makassar' ? 'selected' : '' %>>Asia/Makassar (WITA)</option>
+            <option value="Asia/Jayapura" <%= schedTz === 'Asia/Jayapura' ? 'selected' : '' %>>Asia/Jayapura (WIT)</option>
+            <option value="UTC" <%= schedTz === 'UTC' ? 'selected' : '' %>>UTC</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Daily -->
+      <div id="mode-daily" class="<%= schedType === 'daily' ? '' : 'hidden' %>">
+        <label for="schedule-times" class="block text-sm text-gray-300 mb-1">Jam Eksekusi (HH:mm, pisah koma maks 6)</label>
+        <input
+          type="text"
+          id="schedule-times"
+          value="<%= schedTimes %>"
+          placeholder="07:00 atau 07:00, 19:00"
+          class="w-full px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white text-sm focus:outline-none focus:border-neon-500"
+        >
+      </div>
+
+      <!-- Every Hours -->
+      <div id="mode-every_hours" class="grid grid-cols-2 gap-4 <%= schedType === 'every_hours' ? '' : 'hidden' %>">
+        <div>
+          <label for="schedule-interval-hours" class="block text-sm text-gray-300 mb-1">Setiap N Jam (1–24)</label>
+          <input
+            type="number"
+            id="schedule-interval-hours"
+            min="1"
+            max="24"
+            value="<%= schedConfig.intervalHours || 6 %>"
+            class="w-full px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white text-sm focus:outline-none focus:border-neon-500"
+          >
+        </div>
+        <div>
+          <label for="schedule-minute-offset" class="block text-sm text-gray-300 mb-1">Pada Menit ke- (0–59)</label>
+          <input
+            type="number"
+            id="schedule-minute-offset"
+            min="0"
+            max="59"
+            value="<%= schedConfig.minuteOffset != null ? schedConfig.minuteOffset : 0 %>"
+            class="w-full px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white text-sm focus:outline-none focus:border-neon-500"
+          >
+        </div>
+      </div>
+
+      <!-- Every Minutes -->
+      <div id="mode-every_minutes" class="<%= schedType === 'every_minutes' ? '' : 'hidden' %>">
+        <label for="schedule-interval-minutes" class="block text-sm text-gray-300 mb-1">Setiap N Menit (15–59)</label>
+        <input
+          type="number"
+          id="schedule-interval-minutes"
+          min="15"
+          max="59"
+          value="<%= schedConfig.intervalMinutes || 30 %>"
+          class="w-full px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white text-sm focus:outline-none focus:border-neon-500"
+        >
+        <p class="text-xs text-gray-500 mt-1">Minimal 15 menit untuk menjaga beban database & mencegah rate limit.</p>
+      </div>
+
+      <!-- Custom Cron -->
+      <div id="mode-cron" class="<%= schedType === 'cron' ? '' : 'hidden' %>">
+        <label for="schedule-cron-expression" class="block text-sm text-gray-300 mb-1">Ekspresi Cron (5 field)</label>
+        <input
+          type="text"
+          id="schedule-cron-expression"
+          value="<%= schedConfig.cronExpression || '0 7 * * *' %>"
+          placeholder="0 7 * * *"
+          class="w-full px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white font-mono text-sm focus:outline-none focus:border-neon-500"
+        >
+        <p class="text-xs text-gray-500 mt-1">Format: menit jam tanggal bulan hari. Interval minimal 15 menit.</p>
+      </div>
+
+      <!-- Source Selection -->
+      <div>
+        <span class="block text-sm text-gray-300 mb-2">Sumber Scraper (bisa pilih satu atau keduanya berurutan)</span>
+        <div class="flex flex-wrap gap-4">
+          <label class="inline-flex items-center gap-2 text-sm text-gray-200 cursor-pointer">
+            <input
+              type="checkbox"
+              class="schedule-source-cb w-4 h-4 rounded bg-dark-400 border-dark-100"
+              value="shinigami"
+              <%= schedSources.includes('shinigami') ? 'checked' : '' %>
+            >
+            <span>Shinigami (default)</span>
+          </label>
+          <label class="inline-flex items-center gap-2 text-sm text-gray-200 cursor-pointer">
+            <input
+              type="checkbox"
+              class="schedule-source-cb w-4 h-4 rounded bg-dark-400 border-dark-100"
+              value="komiku"
+              <%= schedSources.includes('komiku') ? 'checked' : '' %>
+            >
+            <span>Komiku.org</span>
+          </label>
+        </div>
+      </div>
+
+      <label class="inline-flex items-center gap-2 text-sm text-gray-200 cursor-pointer">
+        <input
+          type="checkbox"
+          id="schedule-enabled"
+          class="w-4 h-4 rounded bg-dark-400 border-dark-100"
+          <%= schedEnabled ? 'checked' : '' %>
+        >
+        <span>Aktifkan Periodic Auto-Scraper</span>
+      </label>
+    </div>
+
+    <!-- Right: Scraper Options -->
+    <div class="lg:col-span-6 space-y-4">
+      <div class="grid grid-cols-3 gap-3">
+        <div>
+          <label for="schedule-pages" class="block text-xs text-gray-400 mb-1">Pages (1–50)</label>
+          <input
+            type="number"
+            id="schedule-pages"
+            min="1"
+            max="50"
+            value="<%= schedOpts.pages || 5 %>"
+            class="w-full px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white text-sm"
+          >
+        </div>
+        <div>
+          <label for="schedule-limit" class="block text-xs text-gray-400 mb-1">Limit (1–1000)</label>
+          <input
+            type="number"
+            id="schedule-limit"
+            min="1"
+            max="1000"
+            value="<%= schedOpts.limit || 100 %>"
+            class="w-full px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white text-sm"
+          >
+        </div>
+        <div>
+          <label for="schedule-timeout" class="block text-xs text-gray-400 mb-1">Timeout (mnt)</label>
+          <input
+            type="number"
+            id="schedule-timeout"
+            min="5"
+            max="360"
+            value="<%= schedOpts.timeoutMinutes || 45 %>"
+            class="w-full px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white text-sm"
+          >
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+        <label class="inline-flex items-center gap-2 text-gray-200 cursor-pointer">
+          <input type="checkbox" id="schedule-skip-images" class="w-4 h-4 rounded bg-dark-400 border-dark-100" <%= schedOpts.skipImages ? 'checked' : '' %>>
+          <span>Skip Images</span>
+        </label>
+        <label class="inline-flex items-center gap-2 text-gray-200 cursor-pointer">
+          <input type="checkbox" id="schedule-update-ongoing" class="w-4 h-4 rounded bg-dark-400 border-dark-100" <%= schedOpts.updateOngoing ? 'checked' : '' %>>
+          <span>Update Ongoing</span>
+        </label>
+        <label class="inline-flex items-center gap-2 text-gray-200 cursor-pointer">
+          <input type="checkbox" id="schedule-retry" class="w-4 h-4 rounded bg-dark-400 border-dark-100" <%= schedOpts.retryOnFailure !== false ? 'checked' : '' %>>
+          <span>Auto-retry 1x bila gagal</span>
+        </label>
+      </div>
+
+      <div class="grid grid-cols-3 gap-3">
+        <div>
+          <label for="schedule-ongoing-limit" class="block text-xs text-gray-400 mb-1">Ongoing Limit</label>
+          <input type="number" id="schedule-ongoing-limit" min="1" max="500" value="<%= schedOpts.ongoingLimit || 50 %>" class="w-full px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white text-sm">
+        </div>
+        <div>
+          <label for="schedule-ongoing-hours" class="block text-xs text-gray-400 mb-1">Ongoing Hours</label>
+          <input type="number" id="schedule-ongoing-hours" min="1" max="720" value="<%= schedOpts.ongoingHours || 24 %>" class="w-full px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white text-sm">
+        </div>
+        <div>
+          <label for="schedule-retry-delay" class="block text-xs text-gray-400 mb-1">Retry Delay (mnt)</label>
+          <input type="number" id="schedule-retry-delay" min="1" max="60" value="<%= schedOpts.retryDelayMinutes || 5 %>" class="w-full px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white text-sm">
+        </div>
+      </div>
+
+      <div class="pt-1">
+        <button
+          type="submit"
+          id="schedule-save-btn"
+          class="px-5 py-2.5 bg-neon-600 hover:bg-neon-700 text-white rounded-lg text-sm font-semibold transition-colors"
+        >
+          Simpan Jadwal
+        </button>
+      </div>
+    </div>
+  </form>
+
+  <!-- Execution History Table -->
+  <div class="mt-6 pt-5 border-t border-dark-100">
+    <h4 class="text-sm font-semibold text-white mb-3">Riwayat Eksekusi Periodic (20 terakhir)</h4>
+    <div class="overflow-x-auto">
+      <table class="w-full text-xs text-left">
+        <thead class="text-gray-400 border-b border-dark-100">
+          <tr>
+            <th class="py-2 pr-4">Waktu Mulai</th>
+            <th class="py-2 pr-4">Trigger</th>
+            <th class="py-2 pr-4">Sumber</th>
+            <th class="py-2 pr-4">Durasi</th>
+            <th class="py-2 pr-4">Status</th>
+            <th class="py-2">Ringkasan</th>
+          </tr>
+        </thead>
+        <tbody id="schedule-history-body" class="divide-y divide-dark-300/40 text-gray-300">
+          <% if (schedHistory.length === 0) { %>
+          <tr>
+            <td colspan="6" class="py-4 text-center text-gray-500">Belum ada riwayat eksekusi periodic.</td>
+          </tr>
+          <% } else { %>
+            <% schedHistory.forEach(function(item) { %>
+            <%
+              var badgeCls = item.status === 'completed' ? 'bg-emerald-900/50 text-emerald-300' :
+                (item.status === 'timeout' ? 'bg-amber-900/50 text-amber-300' :
+                (item.status === 'skipped' ? 'bg-dark-200 text-gray-300' : 'bg-red-900/50 text-red-300'));
+              var durSec = item.durationMs ? Math.round(item.durationMs / 1000) : 0;
+            %>
+            <tr>
+              <td class="py-2 pr-4 whitespace-nowrap"><%= item.startedAt ? new Date(item.startedAt).toLocaleString('id-ID', { timeZone: schedTz }) : '-' %></td>
+              <td class="py-2 pr-4 uppercase"><%= item.trigger || 'scheduled' %></td>
+              <td class="py-2 pr-4"><%= Array.isArray(item.sources) ? item.sources.join(', ') : '-' %></td>
+              <td class="py-2 pr-4 whitespace-nowrap"><%= durSec %>s</td>
+              <td class="py-2 pr-4"><span class="px-2 py-0.5 rounded uppercase text-[10px] font-semibold <%= badgeCls %>"><%= item.status %></span></td>
+              <td class="py-2 text-gray-400"><%= item.summary || '-' %></td>
+            </tr>
+            <% }); %>
+          <% } %>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
 <script>
 (function() {
   const sourceSelect = document.getElementById('scraper-source-select');
@@ -412,5 +733,216 @@
   
   // Refresh every 5 seconds
   setInterval(loadProgress, 5000);
+})();
+</script>
+
+<script>
+(function() {
+  const form = document.getElementById('periodic-schedule-form');
+  const typeSelect = document.getElementById('schedule-type');
+  const feedbackEl = document.getElementById('schedule-feedback');
+  const toggleBtn = document.getElementById('schedule-toggle-btn');
+  const runNowBtn = document.getElementById('schedule-run-now-btn');
+  const badgeEl = document.getElementById('schedule-status-badge');
+  const descEl = document.getElementById('schedule-description');
+  const nextRunEl = document.getElementById('schedule-next-run');
+  const enabledCb = document.getElementById('schedule-enabled');
+  const historyBody = document.getElementById('schedule-history-body');
+
+  function showFeedback(message, isError) {
+    if (!feedbackEl) return;
+    feedbackEl.textContent = message;
+    feedbackEl.className = 'mt-4 p-3 rounded-lg text-sm border ' + (
+      isError
+        ? 'bg-red-900/40 border-red-500/40 text-red-300'
+        : 'bg-emerald-900/40 border-emerald-500/40 text-emerald-300'
+    );
+  }
+
+  function syncModePanels() {
+    if (!typeSelect) return;
+    const active = typeSelect.value;
+    ['daily', 'every_hours', 'every_minutes', 'cron'].forEach(function(mode) {
+      const panel = document.getElementById('mode-' + mode);
+      if (panel) panel.classList.toggle('hidden', mode !== active);
+    });
+  }
+
+  function renderStatus(data) {
+    if (!data) return;
+    const sched = data.schedule || {};
+    const tz = sched.timezone || 'Asia/Jakarta';
+    if (descEl && data.description) descEl.textContent = data.description;
+    if (nextRunEl) {
+      nextRunEl.textContent = data.nextRunAt
+        ? new Date(data.nextRunAt).toLocaleString('id-ID', { timeZone: tz })
+        : '-';
+    }
+    if (badgeEl) {
+      if (data.killSwitchEnabled === false) {
+        badgeEl.textContent = 'KILL-SWITCH OFF';
+        badgeEl.className = 'px-2.5 py-0.5 text-xs font-semibold rounded-full border bg-amber-900/40 text-amber-300 border-amber-500/40';
+      } else if (data.active) {
+        badgeEl.textContent = 'ACTIVE';
+        badgeEl.className = 'px-2.5 py-0.5 text-xs font-semibold rounded-full border bg-emerald-900/40 text-emerald-300 border-emerald-500/40';
+      } else {
+        badgeEl.textContent = 'PAUSED';
+        badgeEl.className = 'px-2.5 py-0.5 text-xs font-semibold rounded-full border bg-dark-300 text-gray-300 border-dark-100';
+      }
+    }
+    if (enabledCb) enabledCb.checked = Boolean(data.enabled);
+    if (toggleBtn) {
+      toggleBtn.dataset.enabled = data.enabled ? 'true' : 'false';
+      toggleBtn.textContent = data.enabled ? 'Nonaktifkan Jadwal' : 'Aktifkan Jadwal';
+      toggleBtn.className = 'px-4 py-2 rounded-lg text-sm font-medium transition-colors ' + (
+        data.enabled
+          ? 'bg-amber-600 hover:bg-amber-700 text-white'
+          : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+      );
+    }
+    if (historyBody && Array.isArray(sched.history)) {
+      const items = sched.history.slice().reverse();
+      historyBody.textContent = '';
+      if (items.length === 0) {
+        const tr = document.createElement('tr');
+        const td = document.createElement('td');
+        td.colSpan = 6;
+        td.className = 'py-4 text-center text-gray-500';
+        td.textContent = 'Belum ada riwayat eksekusi periodic.';
+        tr.appendChild(td);
+        historyBody.appendChild(tr);
+      } else {
+        items.forEach(function(item) {
+          const tr = document.createElement('tr');
+          const cells = [
+            item.startedAt ? new Date(item.startedAt).toLocaleString('id-ID', { timeZone: tz }) : '-',
+            (item.trigger || 'scheduled').toUpperCase(),
+            Array.isArray(item.sources) ? item.sources.join(', ') : '-',
+            (item.durationMs ? Math.round(item.durationMs / 1000) : 0) + 's'
+          ];
+          cells.forEach(function(text) {
+            const td = document.createElement('td');
+            td.className = 'py-2 pr-4 whitespace-nowrap';
+            td.textContent = text;
+            tr.appendChild(td);
+          });
+          const statusTd = document.createElement('td');
+          statusTd.className = 'py-2 pr-4';
+          const badge = document.createElement('span');
+          const cls = item.status === 'completed' ? 'bg-emerald-900/50 text-emerald-300' :
+            (item.status === 'timeout' ? 'bg-amber-900/50 text-amber-300' :
+            (item.status === 'skipped' ? 'bg-dark-200 text-gray-300' : 'bg-red-900/50 text-red-300'));
+          badge.className = 'px-2 py-0.5 rounded uppercase text-[10px] font-semibold ' + cls;
+          badge.textContent = item.status || 'unknown';
+          statusTd.appendChild(badge);
+          tr.appendChild(statusTd);
+
+          const summaryTd = document.createElement('td');
+          summaryTd.className = 'py-2 text-gray-400';
+          summaryTd.textContent = item.summary || '-';
+          tr.appendChild(summaryTd);
+          historyBody.appendChild(tr);
+        });
+      }
+    }
+  }
+
+  if (typeSelect) {
+    typeSelect.addEventListener('change', syncModePanels);
+    syncModePanels();
+  }
+
+  if (form) {
+    form.addEventListener('submit', async function(e) {
+      e.preventDefault();
+      const sources = Array.from(document.querySelectorAll('.schedule-source-cb:checked')).map(cb => cb.value);
+      const payload = {
+        enabled: Boolean(enabledCb && enabledCb.checked),
+        timezone: document.getElementById('schedule-timezone').value,
+        scheduleType: typeSelect.value,
+        config: {
+          times: document.getElementById('schedule-times').value,
+          intervalHours: parseInt(document.getElementById('schedule-interval-hours').value, 10),
+          minuteOffset: parseInt(document.getElementById('schedule-minute-offset').value, 10),
+          intervalMinutes: parseInt(document.getElementById('schedule-interval-minutes').value, 10),
+          cronExpression: document.getElementById('schedule-cron-expression').value
+        },
+        scraperOptions: {
+          sources,
+          pages: parseInt(document.getElementById('schedule-pages').value, 10),
+          limit: parseInt(document.getElementById('schedule-limit').value, 10),
+          timeoutMinutes: parseInt(document.getElementById('schedule-timeout').value, 10),
+          skipImages: document.getElementById('schedule-skip-images').checked,
+          updateOngoing: document.getElementById('schedule-update-ongoing').checked,
+          ongoingLimit: parseInt(document.getElementById('schedule-ongoing-limit').value, 10),
+          ongoingHours: parseInt(document.getElementById('schedule-ongoing-hours').value, 10),
+          retryOnFailure: document.getElementById('schedule-retry').checked,
+          retryDelayMinutes: parseInt(document.getElementById('schedule-retry-delay').value, 10)
+        }
+      };
+
+      try {
+        const res = await fetch('/api/admin/scraper/schedule', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          showFeedback(data.error || 'Gagal menyimpan jadwal', true);
+          return;
+        }
+        renderStatus(data.data);
+        showFeedback('Jadwal periodic scraper berhasil disimpan.', false);
+      } catch (err) {
+        showFeedback('Error menyimpan jadwal: ' + err.message, true);
+      }
+    });
+  }
+
+  if (toggleBtn) {
+    toggleBtn.addEventListener('click', async function() {
+      const nextEnabled = this.dataset.enabled !== 'true';
+      try {
+        const res = await fetch('/api/admin/scraper/schedule/toggle', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ enabled: nextEnabled })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          showFeedback(data.error || 'Gagal mengubah status jadwal', true);
+          return;
+        }
+        renderStatus(data.data);
+        showFeedback(data.message || 'Status jadwal diperbarui.', false);
+      } catch (err) {
+        showFeedback('Error: ' + err.message, true);
+      }
+    });
+  }
+
+  if (runNowBtn) {
+    runNowBtn.addEventListener('click', async function() {
+      if (!confirm('Jalankan periodic scraper sekarang menggunakan konfigurasi jadwal saat ini?')) return;
+      try {
+        const res = await fetch('/api/admin/scraper/schedule/run-now', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          credentials: 'same-origin'
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          showFeedback(data.error || 'Gagal menjalankan periodic scraper', true);
+          return;
+        }
+        showFeedback('Periodic scraper dimulai. Pantau output di console di atas.', false);
+      } catch (err) {
+        showFeedback('Error: ' + err.message, true);
+      }
+    });
+  }
 })();
 </script>
