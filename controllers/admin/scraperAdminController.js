@@ -102,12 +102,154 @@ function escapeHtml(text) {
   return String(text || '').replace(/[&<>"']/g, m => map[m]);
 }
 
+// Allowed log sources for /admin/logs, /api/admin/logs, and /admin/logs/download
+const ALLOWED_LOG_SOURCES = ['app', 'error', 'audit', 'scraper'];
+const PINO_LEVEL_MAP = { 10: 'trace', 20: 'debug', 30: 'info', 40: 'warn', 50: 'error', 60: 'fatal' };
+const MAX_LOG_READ_BYTES = 2 * 1024 * 1024; // 2 MB tail cap for 1GB VPS RAM
+
+const KNOWN_PINO_KEYS = new Set([
+  'level', 'time', 'pid', 'hostname', 'service', 'env',
+  'msg', 'reqId', 'userId', 'username', 'category', 'event',
+  'responseTime', 'err'
+]);
+
+function readFileTailUtf8(filePath, maxBytes = MAX_LOG_READ_BYTES) {
+  const stat = fs.statSync(filePath);
+  if (stat.size <= maxBytes) {
+    return fs.readFileSync(filePath, 'utf8');
+  }
+  const start = Math.max(0, stat.size - maxBytes);
+  const length = stat.size - start;
+  const buf = Buffer.alloc(length);
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    fs.readSync(fd, buf, 0, length, start);
+  } finally {
+    fs.closeSync(fd);
+  }
+  const text = buf.toString('utf8');
+  const firstNewline = text.indexOf('\n');
+  return firstNewline >= 0 ? text.slice(firstNewline + 1) : text;
+}
+
+function resolveLogFilePath(source, customLogsDir = null) {
+  const normalized = String(source || '').trim().toLowerCase();
+  if (!ALLOWED_LOG_SOURCES.includes(normalized)) {
+    return null;
+  }
+
+  const logsDir = customLogsDir || path.resolve(process.cwd(), process.env.LOG_DIR || 'logs');
+
+  if (normalized === 'scraper') {
+    const candidates = [
+      path.join(logsDir, 'scraper.log'),
+      path.join(__dirname, '../../scraper/logs/scraper.log'),
+      SCRAPER_LOG_FILE
+    ];
+    return candidates.find(p => fs.existsSync(p)) || candidates[0];
+  }
+
+  try {
+    if (fs.existsSync(logsDir)) {
+      const pattern = new RegExp(`^${normalized}\\.\\d{4}-\\d{2}-\\d{2}\\.\\d+\\.log$`);
+      const rotated = fs.readdirSync(logsDir)
+        .filter(name => pattern.test(name))
+        .map(name => {
+          const full = path.join(logsDir, name);
+          return { name, full, mtimeMs: fs.statSync(full).mtimeMs };
+        })
+        .sort((a, b) => (b.mtimeMs - a.mtimeMs) || b.name.localeCompare(a.name));
+
+      if (rotated.length > 0) {
+        return rotated[0].full;
+      }
+    }
+  } catch (e) {
+    // Fall through to default file names
+  }
+
+  const direct = path.join(logsDir, `${normalized}.log`);
+  if (fs.existsSync(direct)) return direct;
+
+  const testFile = path.join(logsDir, `${normalized}.test.log`);
+  if (fs.existsSync(testFile)) return testFile;
+
+  return direct;
+}
+
+function parseLogEntry(rawLine) {
+  const clean = stripAnsi(rawLine).trim();
+  if (!clean) return null;
+
+  if (clean.startsWith('{') && clean.endsWith('}')) {
+    try {
+      const parsed = JSON.parse(clean);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const level = typeof parsed.level === 'number'
+          ? (PINO_LEVEL_MAP[parsed.level] || 'info')
+          : (String(parsed.level || 'info').toLowerCase());
+
+        const meta = {};
+        for (const [k, v] of Object.entries(parsed)) {
+          if (!KNOWN_PINO_KEYS.has(k)) {
+            meta[k] = v;
+          }
+        }
+
+        return {
+          format: 'json',
+          level,
+          time: parsed.time || null,
+          msg: parsed.msg != null ? String(parsed.msg) : (parsed.event || ''),
+          reqId: parsed.reqId || null,
+          userId: parsed.userId || null,
+          username: parsed.username || null,
+          category: parsed.category || null,
+          event: parsed.event || null,
+          responseTime: parsed.responseTime != null ? parsed.responseTime : null,
+          err: parsed.err || null,
+          meta: Object.keys(meta).length > 0 ? meta : null,
+          raw: clean
+        };
+      }
+    } catch (e) {
+      // Fall back to plain text entry
+    }
+  }
+
+  const lower = clean.toLowerCase();
+  let inferredLevel = 'info';
+  if (lower.includes('[fatal]')) inferredLevel = 'fatal';
+  else if (lower.includes('[error]') || lower.includes('[stderr]') || lower.includes('error:')) inferredLevel = 'error';
+  else if (lower.includes('[warn]') || lower.includes('warning')) inferredLevel = 'warn';
+  else if (lower.includes('[debug]')) inferredLevel = 'debug';
+
+  return {
+    format: 'text',
+    level: inferredLevel,
+    time: null,
+    msg: clean,
+    reqId: null,
+    userId: null,
+    username: null,
+    category: null,
+    event: null,
+    responseTime: null,
+    err: null,
+    meta: null,
+    raw: clean
+  };
+}
+
 /**
  * Scraper Admin Controller
  */
 const ScraperAdminController = {
   stripAnsi,
   parseConsoleLines,
+  ALLOWED_LOG_SOURCES,
+  resolveLogFilePath,
+  parseLogEntry,
   
   /**
    * Invalidate all scraper-affected caches after a successful scraper run.
@@ -1211,7 +1353,7 @@ const ScraperAdminController = {
       
       res.render('pages/admin/logs', {
         layout: 'layouts/admin',
-        title: 'Scraper Logs - Admin',
+        title: 'System & Scraper Logs - Admin',
         page: 'logs',
         user: req.session,
         logs
@@ -1232,6 +1374,16 @@ const ScraperAdminController = {
    */
   async getLogs(req, res) {
     try {
+      if (req.query.source !== undefined && req.query.source !== '') {
+        const candidate = String(req.query.source).trim().toLowerCase();
+        if (!ALLOWED_LOG_SOURCES.includes(candidate)) {
+          return res.status(400).json({
+            success: false,
+            error: 'Invalid log source'
+          });
+        }
+      }
+
       const logs = await ScraperAdminController.readLogs(req.query);
       
       res.json({
@@ -1247,49 +1399,122 @@ const ScraperAdminController = {
       });
     }
   },
+
+  /**
+   * Download log file by allowlisted source
+   * GET /admin/logs/download?source=app|error|audit|scraper
+   */
+  downloadLogs(req, res) {
+    try {
+      const source = String(req.query.source || 'app').trim().toLowerCase();
+      if (!ALLOWED_LOG_SOURCES.includes(source)) {
+        return res.status(400).json({
+          success: false,
+          error: 'Invalid log source'
+        });
+      }
+
+      const filePath = resolveLogFilePath(source, req.query.logsDir || null);
+      if (!filePath || !fs.existsSync(filePath)) {
+        return res.status(404).json({
+          success: false,
+          error: 'Log file not found'
+        });
+      }
+
+      const filename = path.basename(filePath);
+      logger.audit('admin.logs_downloaded', {
+        adminId: req.session?.userId ? String(req.session.userId) : null,
+        source,
+        file: filename,
+        ip: req.ip || null
+      });
+
+      return res.download(filePath, filename);
+    } catch (error) {
+      logger.error(`Download logs error: ${error.message}`);
+      return res.status(500).json({
+        success: false,
+        error: error.message
+      });
+    }
+  },
   
   /**
-   * Read scraper logs from file
+   * Read and filter NDJSON or plain-text logs from allowlisted source
    */
   async readLogs(options = {}) {
-    const limit = parseInt(options.limit) || 200;
-    const level = options.level || 'all';
-    const logPath = path.join(__dirname, '../../logs/scraper.log');
-    
+    const rawSource = options.source !== undefined && options.source !== ''
+      ? String(options.source).trim().toLowerCase()
+      : 'app';
+    if (!ALLOWED_LOG_SOURCES.includes(rawSource)) {
+      return {
+        source: rawSource,
+        file: '',
+        exists: false,
+        invalidSource: true,
+        total: 0,
+        stats: { total: 0, errors: 0, warnings: 0, audit: 0, http: 0 },
+        entries: [],
+        lines: []
+      };
+    }
+
+    const limit = Math.min(5000, Math.max(1, parseInt(options.limit || options.lines, 10) || 200));
+    const level = String(options.level || 'all').trim().toLowerCase();
+    const category = String(options.category || 'all').trim().toLowerCase();
+    const reqId = String(options.reqId || '').trim();
+    const search = String(options.search || '').trim().toLowerCase();
+
+    const filePath = resolveLogFilePath(rawSource, options.logsDir || null);
     const result = {
-      lines: [],
+      source: rawSource,
+      file: filePath ? path.basename(filePath) : '',
+      exists: Boolean(filePath && fs.existsSync(filePath)),
       total: 0,
-      file: logPath,
-      exists: false
+      stats: { total: 0, errors: 0, warnings: 0, audit: 0, http: 0 },
+      entries: [],
+      lines: []
     };
     
     try {
-      if (!fs.existsSync(logPath)) {
-        // Try alternative path
-        const altPath = path.join(__dirname, '../../scraper/logs/scraper.log');
-        if (fs.existsSync(altPath)) {
-          result.file = altPath;
-          result.exists = true;
-        } else {
-          return result;
-        }
-      } else {
-        result.exists = true;
+      if (!result.exists) {
+        return result;
       }
       
-      const content = fs.readFileSync(result.file, 'utf-8');
-      let lines = content.split(/\r?\n/).filter(line => line.trim()).map(stripAnsi);
-      
-      result.total = lines.length;
-      
-      // Filter by level
-      if (level !== 'all') {
-        const levelUpper = level.toUpperCase();
-        lines = lines.filter(line => line.includes(`[${levelUpper}]`));
+      const content = readFileTailUtf8(filePath, MAX_LOG_READ_BYTES);
+      const parsedEntries = content
+        .split(/\r?\n/)
+        .map(parseLogEntry)
+        .filter(Boolean);
+
+      result.total = parsedEntries.length;
+      result.stats.total = parsedEntries.length;
+      for (const entry of parsedEntries) {
+        if (entry.level === 'error' || entry.level === 'fatal') result.stats.errors++;
+        else if (entry.level === 'warn') result.stats.warnings++;
+        if (entry.category === 'audit') result.stats.audit++;
+        if (entry.category === 'http') result.stats.http++;
       }
-      
-      // Get last N lines
-      result.lines = lines.slice(-limit).reverse();
+
+      let filtered = parsedEntries;
+      if (level && level !== 'all') {
+        filtered = level === 'error'
+          ? filtered.filter(e => e.level === 'error' || e.level === 'fatal')
+          : filtered.filter(e => e.level === level);
+      }
+      if (category && category !== 'all') {
+        filtered = filtered.filter(e => (e.category || '').toLowerCase() === category);
+      }
+      if (reqId) {
+        filtered = filtered.filter(e => e.reqId === reqId);
+      }
+      if (search) {
+        filtered = filtered.filter(e => e.raw.toLowerCase().includes(search));
+      }
+
+      result.entries = filtered.slice(-limit).reverse();
+      result.lines = result.entries.map(e => e.raw);
       
     } catch (error) {
       logger.error(`Read logs error: ${error.message}`);

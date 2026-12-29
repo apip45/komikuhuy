@@ -154,9 +154,15 @@ router.post('/stats/refresh', async (req, res) => {
 
 /**
  * GET /admin/logs
- * View scraper and system logs
+ * View system and scraper logs
  */
 router.get('/logs', ScraperAdminController.logsPage.bind(ScraperAdminController));
+
+/**
+ * GET /admin/logs/download
+ * Download active log file by allowlisted source
+ */
+router.get('/logs/download', ScraperAdminController.downloadLogs.bind(ScraperAdminController));
 
 // ===========================================
 // Cache Monitor Routes
