@@ -32,10 +32,14 @@ const db = require('./config/db');
 const config = require('./config/scraper.config');
 const { delayBetweenComics, delayBetweenChapters } = require('./utils/delay');
 
-// Scrapers
-const ComicListScraper = require('./scrapers/comicList.scraper');
-const ComicDetailScraper = require('./scrapers/comicDetail.scraper');
-const ChapterScraper = require('./scrapers/chapter.scraper');
+// Provider factory
+const {
+  DEFAULT_SOURCE,
+  getProvider,
+  getSupportedSources,
+  getDetailTarget,
+  getChapterTarget
+} = require('./scrapers/providerFactory');
 
 // Services
 const ComicService = require('./services/comic.service');
@@ -49,6 +53,7 @@ const ImageService = require('./services/image.service');
 const args = process.argv.slice(2);
 
 const options = {
+  source: DEFAULT_SOURCE,
   pages: config.limits.latestPageLimit,
   limit: config.limits.latestComicLimit,
   skipImages: false,
@@ -61,7 +66,11 @@ const options = {
 for (let i = 0; i < args.length; i++) {
   const arg = args[i];
   
-  if (arg === '--pages' && args[i + 1]) {
+  if (arg === '--source' && args[i + 1]) {
+    options.source = args[++i].trim().toLowerCase();
+  } else if (arg.startsWith('--source=')) {
+    options.source = arg.slice('--source='.length).trim().toLowerCase();
+  } else if (arg === '--pages' && args[i + 1]) {
     options.pages = parseInt(args[++i]) || 10;
   } else if (arg === '--limit' && args[i + 1]) {
     options.limit = parseInt(args[++i]) || 100;
@@ -83,6 +92,7 @@ Usage:
   node scrap-latest.js [options]
 
 Options:
+  --source <name>        Scraper source: ${getSupportedSources().join(' | ')} (default: ${DEFAULT_SOURCE})
   --pages <n>            Number of pages to scan (default: ${config.limits.latestPageLimit})
   --limit <n>            Maximum comics to process (default: ${config.limits.latestComicLimit})
   --skip-images          Only update chapters, skip image scraping
@@ -95,6 +105,9 @@ Options:
     process.exit(0);
   }
 }
+
+const provider = getProvider(options.source);
+const { ComicListScraper, ComicDetailScraper, ChapterScraper } = provider;
 
 // =============================================
 // Statistics Tracking
@@ -145,17 +158,14 @@ async function processNewChapters(comicId, chapters, comicParam) {
   
   // Process images for newly inserted chapters
   if (!options.skipImages && !options.dryRun && syncResult.insertedCount > 0) {
-    const existingParams = await ChapterService.getParamsByComicId(comicId);
-    
-    for (const chapter of chapters) {
-      if (existingParams.has(chapter.param)) {
-        const chapterData = await ChapterService.getByParam(comicId, chapter.param);
-        if (chapterData) {
-          const hasImages = await ImageService.hasImages(chapterData.id);
-          if (!hasImages) {
-            await processChapterImages(chapterData.id, chapter.param);
-          }
-        }
+    const targetChapters = Array.isArray(syncResult.insertedChapters) && syncResult.insertedChapters.length > 0
+      ? syncResult.insertedChapters
+      : await ChapterService.getByComicId(comicId);
+
+    for (const chapterData of targetChapters) {
+      const hasImages = await ImageService.hasImages(chapterData.id);
+      if (!hasImages) {
+        await processChapterImages(chapterData.id, getChapterTarget(chapterData), chapterData.param);
       }
     }
   }
@@ -168,17 +178,17 @@ async function processNewChapters(comicId, chapters, comicParam) {
 /**
  * Scrape and save images for a chapter
  */
-async function processChapterImages(chapterId, chapterParam) {
+async function processChapterImages(chapterId, chapterTarget, displayParam = chapterTarget) {
   if (options.skipImages || options.dryRun) {
     return;
   }
   
   try {
     // Scrape images
-    const chapterData = await ChapterScraper.scrape(chapterParam);
+    const chapterData = await ChapterScraper.scrape(chapterTarget);
     
     if (chapterData.images.length === 0) {
-      logger.warn(`No images found for ${chapterParam}`);
+      logger.warn(`No images found for ${displayParam}`);
       return;
     }
     
@@ -186,10 +196,10 @@ async function processChapterImages(chapterId, chapterParam) {
     const result = await ImageService.bulkInsert(chapterId, chapterData.images);
     stats.images.inserted += result.inserted;
     
-    logger.debug(`Saved ${result.inserted} images for ${chapterParam}`);
+    logger.debug(`Saved ${result.inserted} images for ${displayParam}`);
     
   } catch (error) {
-    logger.warn(`Failed to process images for ${chapterParam}: ${error.message}`);
+    logger.warn(`Failed to process images for ${displayParam}: ${error.message}`);
     stats.images.failed++;
   }
 }
@@ -200,40 +210,57 @@ async function processChapterImages(chapterId, chapterParam) {
  */
 async function updateComic(comic) {
   try {
-    // Get existing comic from database
-    const existing = await ComicService.getByParam(comic.param);
-    
+    const detailTarget = getDetailTarget(comic);
+
     // Scrape fresh details
-    const detail = await ComicDetailScraper.scrape(comic.param);
+    const detail = await ComicDetailScraper.scrape(detailTarget);
+    const source = detail.source || options.source;
+    const sourceId = detail.sourceId || comic.sourceId || comic.source_id || null;
+
+    if (options.dryRun) {
+      logger.info(`[DRY RUN] [${source}] Would process comic: ${detail.title} (${detail.chapters.length} chapters)`);
+      stats.comics.scanned++;
+      return;
+    }
+
+    // Get existing comic from database (prefer source + sourceId when available)
+    let existing = null;
+    if (sourceId) {
+      existing = await ComicService.getBySourceId(source, sourceId);
+    }
+    if (!existing && source === 'komiku') {
+      const candidate = await ComicService.getByParam(detail.param);
+      if (candidate && (!candidate.source || candidate.source === source)) {
+        existing = candidate;
+      }
+    }
     
     if (existing) {
       // Comic exists - smart update metadata and check for new chapters
+      const updateResult = await ComicService.smartUpdate(existing, {
+        title: detail.title,
+        thumbnail: detail.thumbnail,
+        description: detail.description,
+        synopsis: detail.synopsis,
+        genres: detail.genres,
+        latestChapter: detail.latestChapter,
+        status: detail.status,
+        author: detail.author,
+        comicType: detail.comicType,
+        source,
+        sourceId
+      });
       
-      // Always update metadata for ongoing comics
-      if (!options.dryRun) {
-        const updateResult = await ComicService.smartUpdate(existing, {
-          title: detail.title,
-          thumbnail: detail.thumbnail,
-          description: detail.description,
-          synopsis: detail.synopsis,
-          genres: detail.genres,
-          latestChapter: detail.latestChapter,
-          status: detail.status,
-          author: detail.author,
-          comicType: detail.comicType
-        });
-        
-        if (updateResult.updated) {
-          stats.comics.updated++;
-          logger.debug(`Metadata updated for ${comic.param}: ${updateResult.changes.join(', ')}`);
-        }
+      if (updateResult.updated) {
+        stats.comics.updated++;
+        logger.debug(`Metadata updated for ${existing.param}: ${updateResult.changes.join(', ')}`);
       }
       
       // Check for new chapters
       const newChapterCount = await processNewChapters(
         existing.id, 
         detail.chapters, 
-        comic.param
+        existing.param
       );
       
       if (newChapterCount > 0) {
@@ -242,48 +269,49 @@ async function updateComic(comic) {
       
     } else {
       // New comic - insert everything
-      logger.info(`New comic found: ${detail.title}`);
+      logger.info(`New comic found [${source}]: ${detail.title}`);
       
-      if (!options.dryRun) {
-        const result = await ComicService.insert({
-          param: detail.param,
-          title: detail.title,
-          thumbnail: detail.thumbnail,
-          description: detail.description,
-          synopsis: detail.synopsis,
-          genres: detail.genres,
-          latestChapter: detail.latestChapter,
-          status: detail.status || 'Ongoing',
-          author: detail.author,
-          comicType: detail.comicType || 'Manga'
-        });
-        
-        if (result.insertId) {
-          // Insert all chapters for new comic
-          for (const chapter of detail.chapters) {
-            try {
-              const chResult = await ChapterService.insert({
-                comicId: result.insertId,
-                param: chapter.param,
-                label: chapter.label,
-                releaseDate: chapter.releaseDate
-              });
-              
-              if (chResult.insertId && !options.skipImages) {
-                await processChapterImages(chResult.insertId, chapter.param);
-              }
-              
-              stats.chapters.new++;
-              await delayBetweenChapters();
-              
-            } catch (error) {
-              stats.chapters.failed++;
+      const result = await ComicService.insert({
+        param: detail.param,
+        title: detail.title,
+        thumbnail: detail.thumbnail,
+        description: detail.description,
+        synopsis: detail.synopsis,
+        genres: detail.genres,
+        latestChapter: detail.latestChapter,
+        status: detail.status || 'Ongoing',
+        author: detail.author,
+        comicType: detail.comicType || 'Manga',
+        source,
+        sourceId
+      });
+      
+      if (result.insertId) {
+        // Insert all chapters for new comic
+        for (const chapter of detail.chapters) {
+          try {
+            const chResult = await ChapterService.insert({
+              comicId: result.insertId,
+              param: chapter.param,
+              sourceId: chapter.sourceId || null,
+              label: chapter.label,
+              releaseDate: chapter.releaseDate
+            });
+            
+            if (chResult.insertId && !options.skipImages) {
+              await processChapterImages(chResult.insertId, getChapterTarget(chapter), chapter.param);
             }
+            
+            stats.chapters.new++;
+            await delayBetweenChapters();
+            
+          } catch (error) {
+            stats.chapters.failed++;
           }
-          
-          stats.comics.updated++;
-          stats.comics.newChapters++;
         }
+        
+        stats.comics.updated++;
+        stats.comics.newChapters++;
       }
     }
     
@@ -300,9 +328,9 @@ async function updateComic(comic) {
 // =============================================
 
 async function main() {
-  logger.separator('AF-KOMIK PERIODIC SCRAPER');
-  logger.info('Starting periodic update...');
-  logger.info(`Options: pages=${options.pages}, limit=${options.limit}, dryRun=${options.dryRun}`);
+  logger.separator(`AF-KOMIK PERIODIC SCRAPER (${provider.label.toUpperCase()})`);
+  logger.info(`Starting periodic update from source: ${options.source}...`);
+  logger.info(`Options: source=${options.source}, pages=${options.pages}, limit=${options.limit}, dryRun=${options.dryRun}`);
   if (options.updateOngoing) {
     logger.info(`Ongoing update: limit=${options.ongoingLimit}, hours=${options.ongoingHours}`);
   }
@@ -357,18 +385,19 @@ async function main() {
     // Phase 3: Update Ongoing Comics (Optional)
     // ========================================
     
-    if (options.updateOngoing) {
+    if (options.updateOngoing && !options.dryRun) {
       logger.separator('Phase 3: Updating Ongoing Comics');
       
-      // Get ongoing comics that haven't been scraped recently
+      // Get ongoing comics that haven't been scraped recently (scoped to selected source)
       const ongoingComics = await ComicService.getOngoingNeedingUpdate(
         options.ongoingLimit, 
-        options.ongoingHours
+        options.ongoingHours,
+        options.source
       );
       
       // Filter out comics we already processed
-      const processedParams = new Set(comicsToProcess.map(c => c.param));
-      const remainingOngoing = ongoingComics.filter(c => !processedParams.has(c.param));
+      const processedKeys = new Set(comicsToProcess.map(c => getDetailTarget(c) || c.param));
+      const remainingOngoing = ongoingComics.filter(c => !processedKeys.has(getDetailTarget(c) || c.param));
       
       logger.info(`Found ${ongoingComics.length} ongoing comics needing update, ${remainingOngoing.length} not yet processed`);
       

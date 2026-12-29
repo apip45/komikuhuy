@@ -10,7 +10,7 @@
       "skipImages": false
     }
   },
-  "lastUpdated": "2026-12-29T13:00:36.714Z",
+  "lastUpdated": "2026-12-29T13:38:41.078Z",
   "fix-chapters": {
     "status": "failed",
     "startTime": "2026-01-05T10:30:07.385Z",
@@ -22,12 +22,13 @@
     }
   },
   "single-comic": {
-    "status": "failed",
-    "startTime": "2026-12-29T13:00:06.156Z",
-    "endTime": "2026-12-29T13:00:24.147Z",
-    "exitCode": null,
+    "status": "completed",
+    "startTime": "2026-12-29T13:38:09.594Z",
+    "endTime": "2026-12-29T13:38:41.075Z",
+    "exitCode": 0,
     "options": {
-      "comicParam": "learning-late-after-losing-love",
+      "source": "komiku",
+      "comicParam": "51988b37-6181-4478-b294-5709d5caabc5",
       "skipChapters": false,
       "skipImages": false
     }

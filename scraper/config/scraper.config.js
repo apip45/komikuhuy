@@ -7,6 +7,14 @@
  * All scraping parameters are configurable here.
  */
 
+const path = require('path');
+
+// Load root .env so scraper config always picks up SHINIGAMI_* overrides
+// even when imported standalone.
+require('dotenv').config({ path: path.resolve(__dirname, '../../.env') });
+
+const stripTrailingSlash = (url) => String(url || '').replace(/\/+$/, '');
+
 module.exports = {
   // Target website base URL
   baseUrl: 'https://komiku.org',
@@ -154,5 +162,25 @@ module.exports = {
     
     // Number of backup log files to keep
     maxBackups: 3
+  },
+
+  // Shinigami provider configuration (API-based)
+  shinigami: {
+    name: 'Shinigami',
+    baseUrl: stripTrailingSlash(process.env.SHINIGAMI_BASE_URL || 'https://s2.shinigami.mx'),
+    apiBaseUrl: stripTrailingSlash(process.env.SHINIGAMI_API_URL || 'https://api.shngm.io/v1'),
+    defaultImageBaseUrl: stripTrailingSlash(process.env.SHINIGAMI_IMAGE_BASE_URL || 'https://delivery.shngm.id'),
+    pageSize: 24,
+    chapterPageSize: 100,
+    maxChapterPages: 50,
+    timeout: 30000,
+    userAgents: [
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
+      'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:126.0) Gecko/20100101 Firefox/126.0',
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15',
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36 Edg/125.0.0.0'
+    ]
   }
 };

@@ -38,7 +38,7 @@ const ComicService = {
       const sql = `
         SELECT id, param, title, thumbnail, description, synopsis, 
                genres, latest_chapter, status, author, comic_type, 
-               last_scraped, created_at, updated_at
+               source, source_id, last_scraped, created_at, updated_at
         FROM komik 
         WHERE param = ?
       `;
@@ -48,6 +48,67 @@ const ComicService = {
       logger.error(`ComicService.getByParam failed: ${error.message}`, { param });
       throw error;
     }
+  },
+
+  /**
+   * Get a comic by its external source and source_id
+   *
+   * @param {string} source - Scraper source name (e.g., 'shinigami')
+   * @param {string} sourceId - External comic ID (e.g., UUID)
+   * @returns {Promise<Object|null>} Comic data or null
+   */
+  async getBySourceId(source, sourceId) {
+    if (!source || !sourceId) return null;
+    try {
+      const sql = `
+        SELECT id, param, title, thumbnail, description, synopsis,
+               genres, latest_chapter, status, author, comic_type,
+               source, source_id, last_scraped, created_at, updated_at
+        FROM komik
+        WHERE source = ? AND source_id = ?
+        LIMIT 1
+      `;
+      const results = await db.query(sql, [source, String(sourceId)]);
+      return results.length > 0 ? results[0] : null;
+    } catch (error) {
+      logger.error(`ComicService.getBySourceId failed: ${error.message}`, { source, sourceId });
+      throw error;
+    }
+  },
+
+  /**
+   * Resolve a collision-free URL param (slug) for a comic.
+   * Avoids overwriting a comic belonging to a different source.
+   *
+   * @param {string} preferredParam - Desired URL slug
+   * @param {string} [source='komiku'] - Scraper source
+   * @param {string|null} [sourceId=null] - External comic ID
+   * @returns {Promise<string>}
+   */
+  async resolveUniqueParam(preferredParam, source = 'komiku', sourceId = null) {
+    const cleanSource = String(source || 'komiku').trim().toLowerCase();
+    const base = String(preferredParam || 'comic').trim().toLowerCase().slice(0, 255) || 'comic';
+
+    const matchesSelf = (row) => {
+      if (!row) return false;
+      const rowSource = row.source || 'komiku';
+      return rowSource === cleanSource && sourceId !== null && String(row.source_id) === String(sourceId);
+    };
+
+    const existingBase = await this.getByParam(base);
+    if (!existingBase || matchesSelf(existingBase)) {
+      return base;
+    }
+
+    const withSource = `${base.slice(0, Math.max(1, 255 - cleanSource.length - 1))}-${cleanSource}`;
+    const existingWithSource = await this.getByParam(withSource);
+    if (!existingWithSource || matchesSelf(existingWithSource)) {
+      return withSource;
+    }
+
+    const shortId = String(sourceId || Date.now()).replace(/[^a-z0-9]/gi, '').slice(0, 8).toLowerCase() || 'ext';
+    const maxBaseLen = Math.max(1, 255 - cleanSource.length - shortId.length - 2);
+    return `${base.slice(0, maxBaseLen)}-${cleanSource}-${shortId}`;
   },
   
   /**
@@ -61,7 +122,7 @@ const ComicService = {
       const sql = `
         SELECT id, param, title, thumbnail, description, synopsis, 
                genres, latest_chapter, status, author, comic_type,
-               last_scraped, created_at, updated_at
+               source, source_id, last_scraped, created_at, updated_at
         FROM komik 
         WHERE id = ?
       `;
@@ -105,6 +166,12 @@ const ComicService = {
    */
   async insert(comic) {
     try {
+      const source = comic.source || 'komiku';
+      const sourceId = comic.sourceId || comic.source_id || null;
+      const param = source !== 'komiku'
+        ? await this.resolveUniqueParam(comic.param, source, sourceId)
+        : comic.param;
+
       // Convert genres array to JSON string if needed
       const genresJson = Array.isArray(comic.genres) 
         ? JSON.stringify(comic.genres) 
@@ -112,12 +179,12 @@ const ComicService = {
       
       const sql = `
         INSERT INTO komik (param, title, thumbnail, description, synopsis, genres, 
-                           latest_chapter, status, author, comic_type, last_scraped)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
+                           latest_chapter, status, author, comic_type, source, source_id, last_scraped)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
       `;
       
       const result = await db.insert(sql, [
-        comic.param,
+        param,
         comic.title,
         comic.thumbnail || null,
         comic.description || null,
@@ -126,11 +193,13 @@ const ComicService = {
         comic.latestChapter || null,
         comic.status || 'Ongoing',
         comic.author || null,
-        comic.comicType || 'Manga'
+        comic.comicType || 'Manga',
+        source,
+        sourceId
       ]);
       
-      logger.info(`Comic inserted: ${comic.param} (ID: ${result.insertId})`);
-      return result;
+      logger.info(`Comic inserted: ${param} [${source}] (ID: ${result.insertId})`);
+      return { ...result, param };
       
     } catch (error) {
       // Handle duplicate entry error
@@ -195,6 +264,14 @@ const ComicService = {
         fields.push('comic_type = ?');
         values.push(updates.comicType);
       }
+      if (updates.source !== undefined) {
+        fields.push('source = ?');
+        values.push(updates.source);
+      }
+      if (updates.sourceId !== undefined || updates.source_id !== undefined) {
+        fields.push('source_id = ?');
+        values.push(updates.sourceId !== undefined ? updates.sourceId : updates.source_id);
+      }
       if (updates.markScraped) {
         fields.push('last_scraped = NOW()');
       }
@@ -233,7 +310,19 @@ const ComicService = {
    */
   async upsert(comic) {
     try {
-      const existing = await this.getByParam(comic.param);
+      const source = comic.source || 'komiku';
+      const sourceId = comic.sourceId || comic.source_id || null;
+
+      let existing = null;
+      if (sourceId) {
+        existing = await this.getBySourceId(source, sourceId);
+      }
+      if (!existing && source === 'komiku') {
+        const candidate = await this.getByParam(comic.param);
+        if (candidate && (!candidate.source || candidate.source === source)) {
+          existing = candidate;
+        }
+      }
       
       if (existing) {
         // Check if update is needed - compare all relevant fields
@@ -241,7 +330,7 @@ const ComicService = {
           ? JSON.parse(existing.genres || '[]') 
           : existing.genres || [];
         const comicGenres = comic.genres || [];
-        const genresChanged = JSON.stringify(existingGenres.sort()) !== JSON.stringify(comicGenres.sort());
+        const genresChanged = JSON.stringify([...existingGenres].sort()) !== JSON.stringify([...comicGenres].sort());
         
         const needsUpdate = 
           (comic.title && comic.title !== existing.title) ||
@@ -252,19 +341,20 @@ const ComicService = {
           (comic.status && comic.status !== existing.status) ||
           (comic.author && comic.author !== existing.author) ||
           (comic.comicType && comic.comicType !== existing.comic_type) ||
+          (sourceId && sourceId !== existing.source_id) ||
           genresChanged;
         
         if (needsUpdate) {
-          await this.update(comic.param, { ...comic, markScraped: true });
-          return { action: 'updated', id: existing.id };
+          await this.update(existing.param, { ...comic, source, sourceId, markScraped: true });
+          return { action: 'updated', id: existing.id, param: existing.param };
         }
         
         // Just mark as scraped even if no changes
-        await this.update(comic.param, { markScraped: true });
-        return { action: 'unchanged', id: existing.id };
+        await this.update(existing.param, { markScraped: true });
+        return { action: 'unchanged', id: existing.id, param: existing.param };
       } else {
-        const result = await this.insert(comic);
-        return { action: 'inserted', id: result.insertId };
+        const result = await this.insert({ ...comic, source, sourceId });
+        return { action: 'inserted', id: result.insertId, param: result.param || comic.param };
       }
       
     } catch (error) {
@@ -334,19 +424,28 @@ const ComicService = {
    * @param {number} hoursOld - Consider comics not scraped in this many hours
    * @returns {Promise<Array>} List of comics needing update
    */
-  async getOngoingNeedingUpdate(limit = 50, hoursOld = 24) {
+  async getOngoingNeedingUpdate(limit = 50, hoursOld = 24, source = null) {
     try {
+      const params = [hoursOld];
+      let sourceFilter = '';
+      if (source) {
+        sourceFilter = 'AND source = ?';
+        params.push(source);
+      }
+      params.push(limit);
+
       const sql = `
-        SELECT id, param, title, latest_chapter, status, last_scraped, updated_at
+        SELECT id, param, title, latest_chapter, status, source, source_id, last_scraped, updated_at
         FROM komik
-        WHERE status = 'Ongoing' OR status IS NULL
+        WHERE (status = 'Ongoing' OR status IS NULL)
           AND (last_scraped IS NULL OR last_scraped < NOW() - INTERVAL ? HOUR)
+          ${sourceFilter}
         ORDER BY 
           CASE WHEN last_scraped IS NULL THEN 0 ELSE 1 END,
           last_scraped ASC
         LIMIT ?
       `;
-      return await db.query(sql, [hoursOld, limit]);
+      return await db.query(sql, params);
     } catch (error) {
       logger.error(`ComicService.getOngoingNeedingUpdate failed: ${error.message}`);
       throw error;

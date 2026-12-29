@@ -30,6 +30,25 @@ const scraperOutput = {
   latest: { stdout: [], stderr: [], startTime: null, endTime: null, status: 'idle' }
 };
 
+// Allowed scraper sources (never import scraper/ directly into Express)
+const ALLOWED_SOURCES = ['komiku', 'shinigami'];
+
+function resolveSource(rawSource, allowAll = false) {
+  const normalized = String(rawSource || 'komiku').trim().toLowerCase();
+  if (allowAll && normalized === 'all') {
+    return 'all';
+  }
+  return ALLOWED_SOURCES.includes(normalized) ? normalized : 'komiku';
+}
+
+function getProgressFilePath(source = 'komiku') {
+  const resolved = resolveSource(source);
+  const filename = resolved === 'komiku'
+    ? 'progress-full.json'
+    : `progress-full-${resolved}.json`;
+  return path.join(__dirname, `../../scraper/${filename}`);
+}
+
 // State file path
 const STATE_FILE = path.join(__dirname, '../../scraper/state.json');
 
@@ -121,19 +140,22 @@ const ScraperAdminController = {
    */
   getProgress(req, res) {
     try {
-      const progressFile = path.join(__dirname, '../../scraper/progress-full.json');
+      const source = resolveSource(req.query.source);
+      const progressFile = getProgressFilePath(source);
       
       if (fs.existsSync(progressFile)) {
         const data = JSON.parse(fs.readFileSync(progressFile, 'utf8'));
         res.json({
           success: true,
+          source,
           data
         });
       } else {
         res.json({
           success: true,
+          source,
           data: null,
-          message: 'No progress saved yet'
+          message: `No progress saved yet for ${source}`
         });
       }
     } catch (error) {
@@ -151,17 +173,22 @@ const ScraperAdminController = {
    */
   resetProgress(req, res) {
     try {
-      const progressFile = path.join(__dirname, '../../scraper/progress-full.json');
+      const source = resolveSource(req.body?.source || req.query?.source);
+      const progressFile = getProgressFilePath(source);
       
       if (fs.existsSync(progressFile)) {
         fs.unlinkSync(progressFile);
-        logger.info('Scraper progress reset by admin');
+        logger.info(`Scraper progress reset by admin (${source})`);
       }
       
-      res.json({
-        success: true,
-        message: 'Progress reset successfully'
-      });
+      if (req.xhr || req.headers.accept?.includes('application/json')) {
+        return res.json({
+          success: true,
+          message: `Progress reset successfully (${source})`
+        });
+      }
+      
+      res.redirect('/admin/scraper?success=progress_reset');
     } catch (error) {
       logger.error(`Reset progress error: ${error.message}`);
       res.status(500).json({
@@ -249,6 +276,7 @@ const ScraperAdminController = {
       
       // Get options from request
       const options = {
+        source: resolveSource(req.body.source),
         startPage: parseInt(req.body.startPage) || 0,  // 0 means use resume
         endPage: parseInt(req.body.endPage) || 0,
         skipChapters: req.body.skipChapters === 'true' || req.body.skipChapters === true,
@@ -258,7 +286,7 @@ const ScraperAdminController = {
       };
       
       // Build command arguments
-      const args = ['scrap-all.js'];
+      const args = ['scrap-all.js', '--source', options.source];
       
       // Resume is default behavior unless explicitly starting from a page
       if (options.reset) {
@@ -424,13 +452,14 @@ const ScraperAdminController = {
       
       // Get options from request
       const options = {
+        source: resolveSource(req.body.source),
         pages: parseInt(req.body.pages) || 5,
         limit: parseInt(req.body.limit) || 100,
         skipImages: req.body.skipImages === 'true' || req.body.skipImages === true
       };
       
       // Build command arguments
-      const args = ['scrap-latest.js'];
+      const args = ['scrap-latest.js', '--source', options.source];
       args.push('--pages', options.pages.toString());
       args.push('--limit', options.limit.toString());
       if (options.skipImages) args.push('--skip-images');
@@ -579,12 +608,13 @@ const ScraperAdminController = {
       
       // Get options from request
       const options = {
+        source: resolveSource(req.body.source || 'all', true),
         limit: parseInt(req.body.limit) || 0,
         skipImages: req.body.skipImages === 'true' || req.body.skipImages === true
       };
       
       // Build command arguments
-      const args = ['fix-chapters.js'];
+      const args = ['fix-chapters.js', '--source', options.source];
       if (options.limit > 0) args.push('--limit', options.limit.toString());
       if (options.skipImages) args.push('--skip-images');
       
@@ -731,13 +761,14 @@ const ScraperAdminController = {
       
       // Get options from request
       const options = {
+        source: resolveSource(req.body.source),
         comicParam: comicParam.trim(),
         skipChapters: req.body.skipChapters === 'true' || req.body.skipChapters === true,
         skipImages: req.body.skipImages === 'true' || req.body.skipImages === true
       };
       
       // Build command arguments
-      const args = ['scrap-single.js', options.comicParam];
+      const args = ['scrap-single.js', options.comicParam, '--source', options.source];
       if (options.skipChapters) args.push('--skip-chapters');
       if (options.skipImages) args.push('--skip-images');
       

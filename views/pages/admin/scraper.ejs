@@ -77,10 +77,24 @@
         </div>
       </div>
       
+      <!-- Source Selector -->
+      <div class="mb-4">
+        <label for="scraper-source-select" class="block text-sm text-gray-400 mb-1">Scraper Source</label>
+        <select
+          id="scraper-source-select"
+          <%= isRunning ? 'disabled' : '' %>
+          class="w-full px-3 py-2 bg-dark-400 border border-dark-300 rounded-lg text-white focus:outline-none focus:border-neon-500 disabled:opacity-50"
+        >
+          <option value="komiku">Komiku.org</option>
+          <option value="shinigami">Shinigami</option>
+        </select>
+      </div>
+
       <!-- Action Buttons with Forms -->
       <div class="space-y-3">
         <form action="/api/admin/scraper/full" method="POST">
           <!-- Hidden field to enable resume by default -->
+          <input type="hidden" name="source" class="scraper-source-input" value="komiku">
           <input type="hidden" name="resume" value="true">
           <button 
             type="submit" 
@@ -95,6 +109,7 @@
         </form>
         
         <form action="/api/admin/scraper/full" method="POST">
+          <input type="hidden" name="source" class="scraper-source-input" value="komiku">
           <input type="hidden" name="reset" value="true">
           <button 
             type="submit" 
@@ -109,6 +124,7 @@
         </form>
         
         <form action="/api/admin/scraper/latest" method="POST">
+          <input type="hidden" name="source" class="scraper-source-input" value="komiku">
           <button 
             type="submit" 
             <%= isRunning ? 'disabled' : '' %>
@@ -122,6 +138,7 @@
         </form>
         
         <form action="/admin/scraper/fix-chapters" method="POST">
+          <input type="hidden" name="source" class="scraper-source-input" value="komiku">
           <button 
             type="submit" 
             <%= isRunning ? 'disabled' : '' %>
@@ -138,11 +155,12 @@
         <div class="border-t border-dark-300 pt-3 mt-3">
           <h4 class="text-sm font-medium text-white mb-2">Scrape Specific Comic</h4>
           <form id="single-scraper-form" action="/api/admin/scraper/single" method="POST" class="space-y-2">
+            <input type="hidden" name="source" class="scraper-source-input" value="komiku">
             <input 
               type="text" 
               name="comicParam" 
               id="comicParam"
-              placeholder="e.g., one-piece, naruto"
+              placeholder="e.g., one-piece or UUID / title"
               <%= isRunning ? 'disabled' : '' %>
               class="w-full px-3 py-2 bg-dark-400 border border-dark-300 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-neon-500 disabled:opacity-50"
               required
@@ -157,7 +175,7 @@
               </svg>
               <span>Scrape Single Comic</span>
             </button>
-            <p class="text-xs text-gray-500 mt-1">
+            <p id="single-scraper-hint" class="text-xs text-gray-500 mt-1">
               Enter the comic parameter from Komiku URL (e.g., "one-piece" from komiku.org/manga/one-piece/)
             </p>
           </form>
@@ -203,6 +221,7 @@
       </div>
       
       <form action="/admin/scraper/reset-progress" method="POST" class="mt-4">
+        <input type="hidden" name="source" class="scraper-source-input" value="komiku">
         <button 
           type="submit"
           onclick="return confirm('Reset progress? Next run will start from page 1.')"
@@ -239,8 +258,8 @@
       
       <div class="space-y-3 text-sm">
         <div class="flex justify-between">
-          <span class="text-gray-400">Source</span>
-          <span class="text-neon-400">Komiku.org</span>
+          <span class="text-gray-400">Sources</span>
+          <span class="text-neon-400">Komiku.org, Shinigami</span>
         </div>
         <div class="flex justify-between">
           <span class="text-gray-400">Full Scraper</span>
@@ -305,11 +324,33 @@
   
 </div>
 
-<!-- Script to load progress info -->
+<!-- Script to sync source selector & load progress info -->
 <script>
 (function() {
+  const sourceSelect = document.getElementById('scraper-source-select');
+  const sourceInputs = document.querySelectorAll('.scraper-source-input');
+  const singleHint = document.getElementById('single-scraper-hint');
+
+  function getSelectedSource() {
+    return sourceSelect ? sourceSelect.value : 'komiku';
+  }
+
+  function syncSource() {
+    const source = getSelectedSource();
+    sourceInputs.forEach(function(input) {
+      input.value = source;
+    });
+    if (singleHint) {
+      singleHint.textContent = source === 'shinigami'
+        ? 'Enter a Shinigami manga UUID, /series/<uuid> URL, existing slug, or title keyword.'
+        : 'Enter the comic parameter from Komiku URL (e.g., "one-piece" from komiku.org/manga/one-piece/)';
+    }
+    loadProgress();
+  }
+
   function loadProgress() {
-    fetch('/admin/scraper/progress')
+    const source = getSelectedSource();
+    fetch('/admin/scraper/progress?source=' + encodeURIComponent(source))
       .then(r => r.json())
       .then(data => {
         const pageEl = document.getElementById('progress-page');
@@ -333,7 +374,7 @@
           }
         } else {
           pageEl.textContent = 'No progress';
-          statusEl.textContent = 'Not started';
+          statusEl.textContent = 'Not started (' + source + ')';
           statusEl.className = 'text-gray-400';
           timeEl.textContent = '-';
         }
@@ -343,8 +384,12 @@
       });
   }
   
+  if (sourceSelect) {
+    sourceSelect.addEventListener('change', syncSource);
+  }
+  
   // Load on page load
-  loadProgress();
+  syncSource();
   
   // Refresh every 5 seconds
   setInterval(loadProgress, 5000);

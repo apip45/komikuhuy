@@ -34,15 +34,16 @@ require('dotenv').config({ path: path.resolve(__dirname, '../.env') });
 const logger = require('./config/logger');
 const db = require('./config/db');
 const config = require('./config/scraper.config');
-
-// Progress file path
-const PROGRESS_FILE = path.join(__dirname, 'progress-full.json');
 const { delayBetweenComics, delayBetweenChapters } = require('./utils/delay');
 
-// Scrapers
-const ComicListScraper = require('./scrapers/comicList.scraper');
-const ComicDetailScraper = require('./scrapers/comicDetail.scraper');
-const ChapterScraper = require('./scrapers/chapter.scraper');
+// Provider factory
+const {
+  DEFAULT_SOURCE,
+  getProvider,
+  getSupportedSources,
+  getDetailTarget,
+  getChapterTarget
+} = require('./scrapers/providerFactory');
 
 // Services
 const ComicService = require('./services/comic.service');
@@ -56,6 +57,7 @@ const ImageService = require('./services/image.service');
 const args = process.argv.slice(2);
 
 const options = {
+  source: DEFAULT_SOURCE,
   startPage: 1,
   endPage: 0, // 0 = unlimited
   resume: false,
@@ -68,7 +70,11 @@ const options = {
 for (let i = 0; i < args.length; i++) {
   const arg = args[i];
   
-  if (arg === '--start-page' && args[i + 1]) {
+  if (arg === '--source' && args[i + 1]) {
+    options.source = args[++i].trim().toLowerCase();
+  } else if (arg.startsWith('--source=')) {
+    options.source = arg.slice('--source='.length).trim().toLowerCase();
+  } else if (arg === '--start-page' && args[i + 1]) {
     options.startPage = parseInt(args[++i]) || 1;
   } else if (arg === '--end-page' && args[i + 1]) {
     options.endPage = parseInt(args[++i]) || 0;
@@ -90,6 +96,7 @@ Usage:
   node scrap-all.js [options]
 
 Options:
+  --source <name>     Scraper source: ${getSupportedSources().join(' | ')} (default: ${DEFAULT_SOURCE})
   --start-page <n>    Start from page n (default: 1 or resume)
   --end-page <n>      End at page n (default: unlimited)
   --resume            Resume from last saved progress
@@ -102,6 +109,14 @@ Options:
     process.exit(0);
   }
 }
+
+const provider = getProvider(options.source);
+const { ComicListScraper, ComicDetailScraper, ChapterScraper } = provider;
+
+// Progress file path (isolated per source)
+const PROGRESS_FILE = options.source === 'komiku'
+  ? path.join(__dirname, 'progress-full.json')
+  : path.join(__dirname, `progress-full-${options.source}.json`);
 
 // =============================================
 // Progress Management
@@ -182,10 +197,10 @@ const stats = {
  * Process a single comic: save to DB and scrape chapters
  */
 async function processComic(comicDetail) {
-  const { param, title, thumbnail, description, synopsis, genres, latestChapter, chapters, status, author, comicType } = comicDetail;
+  const { param, title, thumbnail, description, synopsis, genres, latestChapter, chapters, status, author, comicType, source, sourceId } = comicDetail;
   
   if (options.dryRun) {
-    logger.info(`[DRY RUN] Would save comic: ${title} (${chapters.length} chapters)`);
+    logger.info(`[DRY RUN] [${options.source}] Would save comic: ${title} (${chapters.length} chapters)`);
     stats.comics.scraped++;
     return { comicId: null, success: true };
   }
@@ -202,7 +217,9 @@ async function processComic(comicDetail) {
       latestChapter,
       status: status || 'Ongoing',
       author: author || null,
-      comicType: comicType || 'Manga'
+      comicType: comicType || 'Manga',
+      source: source || options.source,
+      sourceId: sourceId || null
     });
     
     if (result.action === 'inserted') {
@@ -213,7 +230,7 @@ async function processComic(comicDetail) {
     
     stats.comics.scraped++;
     
-    return { comicId: result.id, success: true };
+    return { comicId: result.id, param: result.param || param, success: true };
     
   } catch (error) {
     logger.error(`Failed to save comic ${param}: ${error.message}`);
@@ -248,21 +265,16 @@ async function processChapters(comicId, chapters, comicParam) {
       logger.info(`[${comicParam}] Synced ${syncResult.insertedCount}/${syncResult.missingCount} missing chapters (total: ${syncResult.scrapedCount})`);
     }
     
-    // Process images for newly inserted chapters if not skipping
+    // Process images for chapters that don't have images yet
     if (!options.skipImages && syncResult.insertedCount > 0) {
-      // Get the newly inserted chapters (they won't have images yet)
-      const existingParams = await ChapterService.getParamsByComicId(comicId);
-      
-      for (const chapter of chapters) {
-        if (existingParams.has(chapter.param)) {
-          // Get chapter ID and check if it has images
-          const chapterData = await ChapterService.getByParam(comicId, chapter.param);
-          if (chapterData) {
-            const hasImages = await ImageService.hasImages(chapterData.id);
-            if (!hasImages) {
-              await processChapterImages(chapterData.id, chapter.param);
-            }
-          }
+      const targetChapters = Array.isArray(syncResult.insertedChapters) && syncResult.insertedChapters.length > 0
+        ? syncResult.insertedChapters
+        : await ChapterService.getByComicId(comicId);
+
+      for (const chapterData of targetChapters) {
+        const hasImages = await ImageService.hasImages(chapterData.id);
+        if (!hasImages) {
+          await processChapterImages(chapterData.id, getChapterTarget(chapterData), chapterData.param);
         }
       }
     }
@@ -279,7 +291,7 @@ async function processChapters(comicId, chapters, comicParam) {
 /**
  * Process images for a chapter
  */
-async function processChapterImages(chapterId, chapterParam) {
+async function processChapterImages(chapterId, chapterTarget, displayParam = chapterTarget) {
   if (options.skipImages) {
     return;
   }
@@ -297,11 +309,11 @@ async function processChapterImages(chapterId, chapterParam) {
     }
     
     // Scrape chapter images
-    const chapterData = await ChapterScraper.scrape(chapterParam);
+    const chapterData = await ChapterScraper.scrape(chapterTarget);
     stats.images.scraped += chapterData.images.length;
     
     if (chapterData.images.length === 0) {
-      logger.warn(`No images found for chapter ${chapterParam}`);
+      logger.warn(`No images found for chapter ${displayParam}`);
       return;
     }
     
@@ -310,14 +322,14 @@ async function processChapterImages(chapterId, chapterParam) {
       const result = await ImageService.bulkInsert(chapterId, chapterData.images);
       stats.images.inserted += result.inserted;
     } else {
-      logger.debug(`[DRY RUN] Would save ${chapterData.images.length} images for ${chapterParam}`);
+      logger.debug(`[DRY RUN] Would save ${chapterData.images.length} images for ${displayParam}`);
     }
     
     // Delay to avoid rate limiting
     await delayBetweenChapters();
     
   } catch (error) {
-    logger.warn(`Failed to process images for ${chapterParam}: ${error.message}`);
+    logger.warn(`Failed to process images for ${displayParam}: ${error.message}`);
     stats.images.failed++;
   }
 }
@@ -327,8 +339,8 @@ async function processChapterImages(chapterId, chapterParam) {
 // =============================================
 
 async function main() {
-  logger.separator('AF-KOMIK FULL SCRAPER');
-  logger.info('Starting full scrape...');
+  logger.separator(`AF-KOMIK FULL SCRAPER (${provider.label.toUpperCase()})`);
+  logger.info(`Starting full scrape from source: ${options.source}...`);
   
   // Handle reset option
   if (options.reset) {
@@ -401,14 +413,15 @@ async function main() {
             logger.progress('Comics', i + 1, pageComics.length, comic.param);
             
             // Scrape comic detail
-            const detail = await ComicDetailScraper.scrape(comic.param);
+            const detailTarget = getDetailTarget(comic);
+            const detail = await ComicDetailScraper.scrape(detailTarget);
             
             // Save to database
-            const { comicId, success } = await processComic(detail);
+            const { comicId, param: savedParam, success } = await processComic(detail);
             
             // Process chapters if comic was saved successfully
-            if (success && detail.chapters.length > 0) {
-              await processChapters(comicId, detail.chapters, comic.param);
+            if (success && detail.chapters.length > 0 && comicId) {
+              await processChapters(comicId, detail.chapters, savedParam || detail.param);
             }
             
             // Delay between comics

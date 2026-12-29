@@ -119,11 +119,14 @@ npm run migrate:all                     # Jalankan MySQL up + MongoDB index sync
 
 ### Scraper (Standalone CLI — jalankan dari folder `scraper/`)
 ```bash
-node scraper/scrap-all.js [--resume|--reset|--start-page N|--end-page N|--skip-images|--dry-run]
-node scraper/scrap-latest.js [--pages N|--limit N|--skip-images|--dry-run]
-node scraper/scrap-single.js <comic-param> [--skip-images|--skip-chapters]
-node scraper/fix-chapters.js [--comic <param>|--limit N|--skip-images|--dry-run]
+# Default source: komiku (tambah --source shinigami untuk Shinigami API)
+node scraper/scrap-all.js [--source komiku|shinigami] [--resume|--reset|--start-page N|--end-page N|--skip-images|--dry-run]
+node scraper/scrap-latest.js [--source komiku|shinigami] [--pages N|--limit N|--skip-images|--dry-run]
+node scraper/scrap-single.js [--source komiku|shinigami] <comic-param-or-uuid-or-title> [--skip-images|--skip-chapters|--dry-run]
+node scraper/fix-chapters.js [--source all|komiku|shinigami] [--comic <param>|--limit N|--skip-images|--dry-run]
 ```
+- **Multi-source tracking**: Migrasi `database/migrations/003_add_source_columns.js` menambahkan `komik.source`, `komik.source_id`, dan `chapter.source_id`. Progress file dipisah (`progress-full.json` untuk Komiku, `progress-full-shinigami.json` untuk Shinigami).
+- **Env var opsional Shinigami**: `SHINIGAMI_BASE_URL`, `SHINIGAMI_API_URL`, `SHINIGAMI_IMAGE_BASE_URL`, `CF_CLEARANCE`, `SCRAPER_USER_AGENT`.
 
 ### Script Pengujian yang Ada
 ```bash

@@ -31,9 +31,13 @@ const logger = require('./config/logger');
 const db = require('./config/db');
 const { delayBetweenComics, delayBetweenChapters } = require('./utils/delay');
 
-// Scrapers
-const ComicDetailScraper = require('./scrapers/comicDetail.scraper');
-const ChapterScraper = require('./scrapers/chapter.scraper');
+// Provider factory
+const {
+  getProvider,
+  getSupportedSources,
+  getDetailTarget,
+  getChapterTarget
+} = require('./scrapers/providerFactory');
 
 // Services
 const ComicService = require('./services/comic.service');
@@ -47,6 +51,7 @@ const ImageService = require('./services/image.service');
 const args = process.argv.slice(2);
 
 const options = {
+  source: 'all', // all | komiku | shinigami
   limit: 0, // 0 = all
   comicParam: null,
   skipImages: false,
@@ -56,7 +61,11 @@ const options = {
 for (let i = 0; i < args.length; i++) {
   const arg = args[i];
   
-  if (arg === '--limit' && args[i + 1]) {
+  if (arg === '--source' && args[i + 1]) {
+    options.source = args[++i].trim().toLowerCase();
+  } else if (arg.startsWith('--source=')) {
+    options.source = arg.slice('--source='.length).trim().toLowerCase();
+  } else if (arg === '--limit' && args[i + 1]) {
     options.limit = parseInt(args[++i]) || 0;
   } else if (arg === '--comic' && args[i + 1]) {
     options.comicParam = args[++i];
@@ -72,6 +81,7 @@ Usage:
   node fix-chapters.js [options]
 
 Options:
+  --source <name>     Scraper source: all | ${getSupportedSources().join(' | ')} (default: all)
   --limit <n>         Maximum comics to check (default: all)
   --comic <param>     Fix specific comic by param
   --skip-images       Don't scrape images for new chapters
@@ -80,6 +90,10 @@ Options:
     `);
     process.exit(0);
   }
+}
+
+if (options.source !== 'all') {
+  getProvider(options.source);
 }
 
 // =============================================
@@ -105,34 +119,43 @@ const stats = {
  * Fix chapters for a single comic
  */
 async function fixComicChapters(comic) {
-  const { id, param, title } = comic;
+  const { id, param } = comic;
+  const source = comic.source || 'komiku';
   
   try {
+    const provider = getProvider(source);
+    const detailTarget = getDetailTarget(comic);
+
     // Scrape comic detail to get full chapter list
-    const detail = await ComicDetailScraper.scrape(param);
+    const detail = await provider.ComicDetailScraper.scrape(detailTarget);
     
     if (!detail || !detail.chapters || detail.chapters.length === 0) {
-      logger.warn(`No chapters found on website for ${param}`);
+      logger.warn(`No chapters found on ${source} for ${param}`);
       return { missing: 0, inserted: 0 };
     }
     
     // Get existing chapters from database
     const existingParams = await ChapterService.getParamsByComicId(id);
+    const existingSourceIds = await ChapterService.getSourceIdsByComicId(id);
     const existingCount = existingParams.size;
     const scrapedCount = detail.chapters.length;
     
-    // Find missing chapters
-    const missingChapters = detail.chapters.filter(ch => !existingParams.has(ch.param));
+    // Find missing chapters (matching by param or external source_id)
+    const missingChapters = detail.chapters.filter(ch => {
+      if (existingParams.has(ch.param)) return false;
+      if (ch.sourceId && existingSourceIds.has(ch.sourceId)) return false;
+      return true;
+    });
     
     if (missingChapters.length === 0) {
-      logger.debug(`[${param}] Complete: ${existingCount}/${scrapedCount} chapters`);
+      logger.debug(`[${param}] [${source}] Complete: ${existingCount}/${scrapedCount} chapters`);
       return { missing: 0, inserted: 0 };
     }
     
     stats.comicsWithMissing++;
     stats.chaptersFound += missingChapters.length;
     
-    logger.info(`[${param}] Found ${missingChapters.length} missing chapters (DB: ${existingCount}, Web: ${scrapedCount})`);
+    logger.info(`[${param}] [${source}] Found ${missingChapters.length} missing chapters (DB: ${existingCount}, Web: ${scrapedCount})`);
     
     // Log which chapters are missing
     const missingLabels = missingChapters.map(ch => ch.label).slice(0, 10);
@@ -150,6 +173,7 @@ async function fixComicChapters(comic) {
         const result = await ChapterService.insert({
           comicId: id,
           param: chapter.param,
+          sourceId: chapter.sourceId || null,
           label: chapter.label,
           releaseDate: chapter.releaseDate
         });
@@ -161,7 +185,8 @@ async function fixComicChapters(comic) {
           // Scrape images for new chapter
           if (!options.skipImages) {
             try {
-              const chapterData = await ChapterScraper.scrape(chapter.param);
+              const chapterTarget = getChapterTarget(chapter);
+              const chapterData = await provider.ChapterScraper.scrape(chapterTarget);
               if (chapterData.images && chapterData.images.length > 0) {
                 const imgResult = await ImageService.bulkInsert(result.insertId, chapterData.images);
                 stats.imagesInserted += imgResult.inserted;
@@ -200,8 +225,9 @@ async function main() {
   stats.startTime = new Date();
   
   try {
-    // Initialize database connection
+    // Initialize database connection and ensure multi-source columns exist
     await db.initializePool();
+    await db.runMigrations();
     logger.info('Database connection established');
     
     let comics = [];
@@ -215,14 +241,21 @@ async function main() {
       }
       comics = [comic];
     } else {
-      // Get all comics (or limited)
-      const sql = options.limit > 0
-        ? 'SELECT id, param, title, status FROM komik ORDER BY id ASC LIMIT ?'
-        : 'SELECT id, param, title, status FROM komik ORDER BY id ASC';
+      // Get all comics (optionally filtered by source and/or limit)
+      const params = [];
+      let whereClause = '';
+      if (options.source !== 'all') {
+        whereClause = 'WHERE source = ?';
+        params.push(options.source);
+      }
+
+      let sql = `SELECT id, param, title, status, source, source_id FROM komik ${whereClause} ORDER BY id ASC`;
+      if (options.limit > 0) {
+        sql += ' LIMIT ?';
+        params.push(options.limit);
+      }
       
-      comics = options.limit > 0
-        ? await db.query(sql, [options.limit])
-        : await db.query(sql);
+      comics = await db.query(sql, params);
     }
     
     logger.info(`Checking ${comics.length} comics for missing chapters...`);
