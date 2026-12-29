@@ -1,8 +1,8 @@
 {
   "latest": {
     "status": "failed",
-    "startTime": "2026-01-05T05:38:48.846Z",
-    "endTime": "2026-01-05T05:44:11.781Z",
+    "startTime": "2026-12-29T13:00:29.531Z",
+    "endTime": "2026-12-29T13:00:36.712Z",
     "exitCode": null,
     "options": {
       "pages": 5,
@@ -10,7 +10,7 @@
       "skipImages": false
     }
   },
-  "lastUpdated": "2026-01-05T10:30:31.011Z",
+  "lastUpdated": "2026-12-29T13:00:36.714Z",
   "fix-chapters": {
     "status": "failed",
     "startTime": "2026-01-05T10:30:07.385Z",
@@ -18,6 +18,17 @@
     "exitCode": null,
     "options": {
       "limit": 0,
+      "skipImages": false
+    }
+  },
+  "single-comic": {
+    "status": "failed",
+    "startTime": "2026-12-29T13:00:06.156Z",
+    "endTime": "2026-12-29T13:00:24.147Z",
+    "exitCode": null,
+    "options": {
+      "comicParam": "learning-late-after-losing-love",
+      "skipChapters": false,
       "skipImages": false
     }
   }

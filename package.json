@@ -5,7 +5,15 @@
   "main": "app.js",
   "scripts": {
     "start": "node app.js",
-    "dev": "nodemon app.js"
+    "dev": "nodemon app.js",
+    "migrate": "node database/migrate.js up",
+    "migrate:up": "node database/migrate.js up",
+    "migrate:rollback": "node database/migrate.js rollback",
+    "migrate:status": "node database/migrate.js status",
+    "migrate:fresh": "node database/migrate.js fresh",
+    "migrate:create": "node database/migrate.js create",
+    "migrate:mongo": "node database/migrate.js mongo",
+    "migrate:all": "node database/migrate.js all"
   },
   "keywords": [
     "comic",
