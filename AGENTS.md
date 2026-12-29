@@ -11,11 +11,11 @@ Panduan ringkas dan praktis untuk AI coding agents dan developer saat melakukan 
 - **View Engine**: EJS `^3.1.9` + `express-ejs-layouts` (`views/layouts/main.ejs`, `admin.ejs`, `reader.ejs`)
 - **Dual Database**:
   - **MySQL** (`mysql2/promise`): konten komik saja (`komik`, `chapter`, `image`, `schema_migrations`)
-  - **MongoDB** (`mongoose` + `connect-mongo`): data user, session, bookmark, riwayat baca, dan read chapters
+  - **MongoDB** (`mongoose` + `connect-mongo`): data user, session, bookmark, riwayat baca, read chapters, dan `ScraperSchedule` (jadwal & riwayat periodic scraper)
 - **Auth & Security**: Session-based auth (cookie `af.sid`, disimpan di MongoDB collection `sessions`), password hashing `bcrypt` (12 salt rounds)
 - **Caching**: 3-tier in-memory cache (`node-cache`) dioptimalkan untuk VPS RAM 1GB
 - **Logging**: `pino` + `pino-http` + `pino-roll` (+ `pino-pretty` di dev) melalui wrapper `utils/smartLogger.js` dan korelasi `AsyncLocalStorage` (`utils/requestContext.js`)
-- **Scraper**: Program CLI terpisah di `scraper/` (`axios`, `cheerio`, `mysql2`, `dotenv`)
+- **Scraper**: Program CLI terpisah di `scraper/` (`axios`, `cheerio`, `mysql2`, `dotenv`), dijadwalkan secara opsional oleh periodic scheduler berbasis `croner` (`services/scraperSchedulerService.js` + `services/scraperRunnerService.js`, default nonaktif, jadwal default `daily` `07:00 WIB`, sumber default `shinigami`)
 
 ---
 
@@ -45,10 +45,12 @@ middlewares/
   index.js                     # Export pusat: auth/role, requestContextMiddleware, httpLoggerMiddleware, securityHeaders, compressionMiddleware, rate limiters
 models/
   mysql/                       # Gunakan: comic.model.js, chapter.model.js, image.model.js
-  mongo/                       # Export pusat di index.js: User, Bookmark, ReadingHistory, ReadChapter
+  mongo/                       # Export pusat di index.js: User, Bookmark, ReadingHistory, ReadChapter, ScraperSchedule
 services/
   cacheService.js              # High-level cache wrapper (getOrFetch, key builders, invalidate*)
   statsService.js              # Statistik DB cepat (information_schema + cache)
+  scraperRunnerService.js      # Single-job mutex, sequential multi-source spawn, watchdog timeout
+  scraperSchedulerService.js   # Scheduler periodic berbasis croner (daily/every_hours/every_minutes/cron)
 utils/
   apiResponse.js               # Standard JSON response helpers (ok, created, badRequest, dll.)
   requestContext.js            # AsyncLocalStorage context untuk reqId/userId/username
@@ -75,7 +77,7 @@ docs/                          # Dokumentasi implementasi historis
 
 ### Pemisahan Database
 - **MySQL** hanya untuk konten komik: `komik`, `chapter`, `image` (dan tabel tracking `schema_migrations`).
-- **MongoDB** hanya untuk data pengguna: `User`, `Bookmark`, `ReadingHistory`, `ReadChapter`, serta collection `sessions`.
+- **MongoDB** hanya untuk data pengguna & operasional: `User`, `Bookmark`, `ReadingHistory`, `ReadChapter`, `ScraperSchedule` (`scraper_schedules`), serta collection `sessions`.
 - **Jangan** menyimpan data user di MySQL atau data konten komik di MongoDB.
 
 ### Aturan Referensi Cross-Database
@@ -127,6 +129,7 @@ node scraper/scrap-single.js [--source komiku|shinigami] <comic-param-or-uuid-or
 node scraper/fix-chapters.js [--source all|komiku|shinigami] [--comic <param>|--limit N|--skip-images|--dry-run]
 ```
 - **Multi-source tracking**: Migrasi `database/migrations/003_add_source_columns.js` menambahkan `komik.source`, `komik.source_id`, dan `chapter.source_id`. Progress file dipisah (`progress-full.json` untuk Komiku, `progress-full-shinigami.json` untuk Shinigami).
+- **Periodic Auto-Scraper**: Diatur lewat `/admin/scraper` (atau `GET/PUT /api/admin/scraper/schedule`, `POST /api/admin/scraper/schedule/toggle`, `POST /api/admin/scraper/schedule/run-now`). Default nonaktif (`daily` pukul `07:00 WIB`, source `shinigami`, interval minimum `15` menit untuk mode `every_minutes` dan custom `cron`).
 - **Env var opsional Shinigami**: `SHINIGAMI_BASE_URL`, `SHINIGAMI_API_URL`, `SHINIGAMI_IMAGE_BASE_URL`, `CF_CLEARANCE`, `SCRAPER_USER_AGENT`.
 
 ### Script Pengujian yang Ada
@@ -164,7 +167,7 @@ node test-smart-logger-production.js
   - Saat data komik/chapter berubah, panggil `cacheService.invalidateComic(...)`, `cacheService.invalidateChapter(...)`, `cacheService.invalidateHomepage()`, atau `statsService.invalidateCache()`.
   - Cache bisa dimatikan saat debugging via `CACHE_ENABLED=false`.
 - **Views**: Gunakan EJS dengan layout dari `views/layouts/` (`main.ejs`, `admin.ejs`, `reader.ejs`). Setting `layout extractScripts` dan `layout extractStyles` aktif di `app.js`.
-- **Environment variables**: Lihat `.env.example` untuk daftar env var (`NODE_ENV`, `PORT`, `MONGODB_URI`, `MONGODB_DBNAME`, `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_USER`, `MYSQL_PASSWORD`, `MYSQL_DATABASE`, `SESSION_SECRET`, `SESSION_MAX_AGE`, `COOKIE_SECURE`, `CACHE_ENABLED`, `LOG_LEVEL`, `LOG_DIR`, `LOG_MAX_SIZE`, `LOG_RETENTION_DAYS`, `LOG_ERROR_RETENTION_DAYS`, `SLOW_QUERY_MS`). **Jangan pernah** commit atau menampilkan isi `.env`.
+- **Environment variables**: Lihat `.env.example` untuk daftar env var (`NODE_ENV`, `PORT`, `MONGODB_URI`, `MONGODB_DBNAME`, `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_USER`, `MYSQL_PASSWORD`, `MYSQL_DATABASE`, `SESSION_SECRET`, `SESSION_MAX_AGE`, `COOKIE_SECURE`, `CACHE_ENABLED`, `LOG_LEVEL`, `LOG_DIR`, `LOG_MAX_SIZE`, `LOG_RETENTION_DAYS`, `LOG_ERROR_RETENTION_DAYS`, `SLOW_QUERY_MS`, `SCRAPER_SCHEDULER_ENABLED`, `SCRAPER_DEFAULT_TIMEZONE`, `SCRAPER_DEFAULT_TIME`, `SCRAPER_DEFAULT_TIMEOUT_MINUTES`). **Jangan pernah** commit atau menampilkan isi `.env`.
 
 ---
 
