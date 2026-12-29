@@ -177,6 +177,9 @@
           
           <!-- Action Buttons -->
           <div class="flex flex-wrap gap-3">
+            <% if (!user) { %>
+            <span id="guest-resume-slot" data-comic-param="<%= comic.param %>"></span>
+            <% } %>
             <% if (typeof lastRead !== 'undefined' && lastRead) { %>
             <a 
               href="/resume/<%= comic.param %>" 
@@ -298,6 +301,7 @@
           %>
           <a 
             href="/comics/<%= comic.param %>/<%= chapter.param %>" 
+            data-chapter-param="<%= (chapter.param || '').toLowerCase() %>"
             data-chapter-label="<%= (chapter.chapter_label || '').toLowerCase() %>"
             class="chapter-item flex items-center justify-between p-4 <%= isRead ? 'bg-dark-300/30' : '' %> hover:bg-dark-300 transition-colors group">
             <div class="flex items-center gap-3">
@@ -483,3 +487,39 @@
   }
 })();
 </script>
+
+<% if (!user) { %>
+<script src="/js/guestHistory.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  if (!window.AFGuestHistory) return;
+  const slot = document.getElementById('guest-resume-slot');
+  if (!slot) return;
+  const comicParam = slot.dataset.comicParam || '';
+  const entry = window.AFGuestHistory.getByComic(comicParam);
+  if (!entry) return;
+
+  const link = document.createElement('a');
+  link.href = '/comics/' + encodeURIComponent(comicParam) + '/' + encodeURIComponent(entry.chapterParam);
+  link.className = 'inline-flex items-center gap-2 px-6 py-3 bg-emerald-600 text-white rounded-lg font-semibold hover:bg-emerald-700 transition-colors';
+  link.textContent = 'Lanjutkan: ' + (entry.chapterLabel || entry.chapterParam);
+  slot.appendChild(link);
+
+  if (Array.isArray(entry.readChapters) && entry.readChapters.length > 0) {
+    const readSet = new Set(entry.readChapters.map(function(s) { return String(s).toLowerCase(); }));
+    document.querySelectorAll('.chapter-item').forEach(function(item) {
+      const chParam = (item.dataset.chapterParam || '').toLowerCase();
+      if (!readSet.has(chParam)) return;
+      item.classList.add('bg-dark-300/30');
+      const heading = item.querySelector('h3');
+      if (heading && !heading.querySelector('.guest-read-badge')) {
+        const badge = document.createElement('span');
+        badge.className = 'guest-read-badge ml-2 text-xs text-green-400 font-normal';
+        badge.textContent = '✓ Sudah dibaca';
+        heading.appendChild(badge);
+      }
+    });
+  }
+});
+</script>
+<% } %>

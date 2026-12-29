@@ -387,6 +387,25 @@
   if (sourceSelect) {
     sourceSelect.addEventListener('change', syncSource);
   }
+
+  const autoScrollCheckbox = document.getElementById('auto-scroll');
+  const outputConsole = document.getElementById('output-console');
+  const outputCounter = document.getElementById('output-counter');
+
+  if (autoScrollCheckbox && outputConsole) {
+    autoScrollCheckbox.addEventListener('change', function() {
+      outputConsole.src = this.checked
+        ? '/admin/scraper/console'
+        : '/admin/scraper/console?autoscroll=0';
+    });
+  }
+
+  window.addEventListener('message', function(e) {
+    if (e.origin !== window.location.origin) return;
+    if (e.data && e.data.type === 'scraper-console-lines' && outputCounter) {
+      outputCounter.textContent = '(' + e.data.count + ' lines)';
+    }
+  });
   
   // Load on page load
   syncSource();

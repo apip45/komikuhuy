@@ -1,16 +1,17 @@
 {
   "latest": {
     "status": "failed",
-    "startTime": "2026-12-29T13:00:29.531Z",
-    "endTime": "2026-12-29T13:00:36.712Z",
+    "startTime": "2026-12-29T14:13:22.637Z",
+    "endTime": "2026-12-29T14:45:37.018Z",
     "exitCode": null,
     "options": {
+      "source": "shinigami",
       "pages": 5,
       "limit": 100,
       "skipImages": false
     }
   },
-  "lastUpdated": "2026-12-29T13:43:32.350Z",
+  "lastUpdated": "2026-12-29T14:45:37.019Z",
   "fix-chapters": {
     "status": "failed",
     "startTime": "2026-01-05T10:30:07.385Z",

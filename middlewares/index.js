@@ -26,6 +26,16 @@ const {
   hasRoleAPI
 } = require('./role.middleware');
 
+// HTTP performance, security headers, and rate limiting
+const { compressionMiddleware } = require('./compression.middleware');
+const { securityHeaders } = require('./security.middleware');
+const {
+  createRateLimiter,
+  authWebLimiter,
+  authApiLimiter,
+  apiGeneralLimiter
+} = require('./rateLimit.middleware');
+
 module.exports = {
   // Authentication middlewares
   isAuthenticated,
@@ -37,5 +47,13 @@ module.exports = {
   isAdmin,
   isAdminAPI,
   hasRole,
-  hasRoleAPI
+  hasRoleAPI,
+
+  // Performance & security middlewares
+  compressionMiddleware,
+  securityHeaders,
+  createRateLimiter,
+  authWebLimiter,
+  authApiLimiter,
+  apiGeneralLimiter
 };

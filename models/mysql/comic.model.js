@@ -472,15 +472,15 @@ const ComicModel = {
         params.push(JSON.stringify(genre.trim()));
       }
       
-      // Add comic type filter condition
+      // Add comic type filter condition (sargable; table uses utf8mb4_unicode_ci)
       if (type && type.trim()) {
-        sql += ` AND LOWER(comic_type) = LOWER(?)`;
+        sql += ` AND comic_type = ?`;
         params.push(type.trim());
       }
       
-      // Add status filter condition
+      // Add status filter condition (sargable; table uses utf8mb4_unicode_ci)
       if (status && status.trim()) {
-        sql += ` AND LOWER(status) = LOWER(?)`;
+        sql += ` AND status = ?`;
         params.push(status.trim());
       }
       
@@ -539,15 +539,15 @@ const ComicModel = {
         params.push(JSON.stringify(genre.trim()));
       }
       
-      // Add comic type filter condition
+      // Add comic type filter condition (sargable; table uses utf8mb4_unicode_ci)
       if (type && type.trim()) {
-        sql += ` AND LOWER(comic_type) = LOWER(?)`;
+        sql += ` AND comic_type = ?`;
         params.push(type.trim());
       }
       
-      // Add status filter condition
+      // Add status filter condition (sargable; table uses utf8mb4_unicode_ci)
       if (status && status.trim()) {
-        sql += ` AND LOWER(status) = LOWER(?)`;
+        sql += ` AND status = ?`;
         params.push(status.trim());
       }
       

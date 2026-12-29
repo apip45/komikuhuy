@@ -105,6 +105,8 @@
           <!-- User Menu Dropdown -->
           <div class="relative ml-2" id="user-dropdown">
             <button id="user-menu-button" 
+                    aria-expanded="false"
+                    aria-controls="user-menu"
                     class="flex items-center space-x-2 px-3 py-2 rounded-lg bg-dark-200 hover:bg-dark-100 transition-default">
               <div class="w-8 h-8 bg-neon-600 rounded-full flex items-center justify-center">
                 <span class="text-white font-medium text-sm"><%= user.username.charAt(0).toUpperCase() %></span>
@@ -179,6 +181,8 @@
       <!-- Mobile Menu Button -->
       <div class="md:hidden">
         <button id="mobile-menu-button" 
+                aria-expanded="false"
+                aria-controls="mobile-menu"
                 class="p-2 rounded-lg text-gray-400 hover:text-white hover:bg-dark-200 transition-default"
                 aria-label="Toggle menu">
           <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -316,65 +320,69 @@
   </div>
 </nav>
 
-<!-- User Dropdown Script -->
+<!-- User Dropdown & Mobile Menu Script -->
 <script>
 (function() {
-  // Wait for DOM to be ready
   function initNavbar() {
-    // Mobile menu toggle
     const mobileMenuButton = document.getElementById('mobile-menu-button');
     const mobileMenu = document.getElementById('mobile-menu');
-    
-    if (mobileMenuButton && mobileMenu) {
-      // Remove any existing listeners by cloning
-      const newMobileButton = mobileMenuButton.cloneNode(true);
-      mobileMenuButton.parentNode.replaceChild(newMobileButton, mobileMenuButton);
-      
-      newMobileButton.addEventListener('click', function(e) {
-        e.preventDefault();
-        e.stopPropagation();
-        mobileMenu.classList.toggle('hidden');
-      });
-      
-      // Also handle touch events for mobile
-      newMobileButton.addEventListener('touchend', function(e) {
-        e.preventDefault();
-        e.stopPropagation();
-        mobileMenu.classList.toggle('hidden');
-      });
-    }
-    
-    // User dropdown toggle (desktop only)
     const userMenuButton = document.getElementById('user-menu-button');
     const userMenu = document.getElementById('user-menu');
-    
-    if (userMenuButton && userMenu) {
-      // Remove any existing listeners by cloning
-      const newUserButton = userMenuButton.cloneNode(true);
-      userMenuButton.parentNode.replaceChild(newUserButton, userMenuButton);
-      
-      newUserButton.addEventListener('click', function(e) {
+
+    function setExpanded(btn, isOpen) {
+      if (btn) btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+    }
+
+    if (mobileMenuButton && mobileMenu && mobileMenuButton.dataset.navBound !== 'true') {
+      mobileMenuButton.dataset.navBound = 'true';
+      mobileMenuButton.addEventListener('click', function(e) {
         e.preventDefault();
         e.stopPropagation();
-        userMenu.classList.toggle('hidden');
+        const isHidden = mobileMenu.classList.toggle('hidden');
+        setExpanded(mobileMenuButton, !isHidden);
       });
-      
-      // Close dropdown when clicking outside
+    }
+
+    if (userMenuButton && userMenu && userMenuButton.dataset.navBound !== 'true') {
+      userMenuButton.dataset.navBound = 'true';
+      userMenuButton.addEventListener('click', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        const isHidden = userMenu.classList.toggle('hidden');
+        setExpanded(userMenuButton, !isHidden);
+      });
+
       document.addEventListener('click', function(e) {
-        const dropdown = document.getElementById('user-menu');
-        const button = document.getElementById('user-menu-button');
-        if (dropdown && button && !dropdown.contains(e.target) && !button.contains(e.target)) {
-          dropdown.classList.add('hidden');
+        if (!userMenu.contains(e.target) && !userMenuButton.contains(e.target)) {
+          userMenu.classList.add('hidden');
+          setExpanded(userMenuButton, false);
+        }
+      });
+    }
+
+    if (document.documentElement.dataset.navEscBound !== 'true') {
+      document.documentElement.dataset.navEscBound = 'true';
+      document.addEventListener('keydown', function(e) {
+        if (e.key !== 'Escape') return;
+        const mMenu = document.getElementById('mobile-menu');
+        const mBtn = document.getElementById('mobile-menu-button');
+        const uMenu = document.getElementById('user-menu');
+        const uBtn = document.getElementById('user-menu-button');
+        if (mMenu && !mMenu.classList.contains('hidden')) {
+          mMenu.classList.add('hidden');
+          setExpanded(mBtn, false);
+        }
+        if (uMenu && !uMenu.classList.contains('hidden')) {
+          uMenu.classList.add('hidden');
+          setExpanded(uBtn, false);
         }
       });
     }
   }
-  
-  // Run on DOMContentLoaded
+
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', initNavbar);
   } else {
-    // DOM already loaded
     initNavbar();
   }
 })();

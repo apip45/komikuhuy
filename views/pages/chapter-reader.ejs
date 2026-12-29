@@ -479,3 +479,29 @@ document.addEventListener('DOMContentLoaded', function() {
   });
 });
 </script>
+
+<% if (!(typeof user !== 'undefined' && user)) { %>
+<div
+  id="guest-history-meta"
+  class="hidden"
+  data-comic-param="<%= comic.param %>"
+  data-comic-title="<%= comic.title %>"
+  data-comic-thumbnail="<%= comic.thumbnail || '' %>"
+  data-chapter-param="<%= chapter.param %>"
+  data-chapter-label="<%= chapter.label %>"
+></div>
+<script src="/js/guestHistory.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  var meta = document.getElementById('guest-history-meta');
+  if (!meta || !window.AFGuestHistory) return;
+  window.AFGuestHistory.save({
+    comicParam: meta.dataset.comicParam,
+    comicTitle: meta.dataset.comicTitle,
+    comicThumbnail: meta.dataset.comicThumbnail,
+    chapterParam: meta.dataset.chapterParam,
+    chapterLabel: meta.dataset.chapterLabel
+  });
+});
+</script>
+<% } %>

@@ -124,6 +124,7 @@ const dropColumnIfExists = async (connection, dbName, tableName, columnName) => 
  * @param {string} columnsSql - e.g. "status" or "title(100)" or "komik_id, param"
  * @param {Object} [options]
  * @param {boolean} [options.unique=false] - Create a UNIQUE index
+ * @param {boolean} [options.fulltext=false] - Create a FULLTEXT index
  * @returns {Promise<{ skipped: boolean }>}
  */
 const addIndexIfNotExists = async (connection, dbName, tableName, indexName, columnsSql, options = {}) => {
@@ -132,8 +133,8 @@ const addIndexIfNotExists = async (connection, dbName, tableName, indexName, col
     return { skipped: true };
   }
 
-  const uniqueKeyword = options.unique ? 'UNIQUE ' : '';
-  const sql = `CREATE ${uniqueKeyword}INDEX ${escapeIdentifier(indexName)} ON ${escapeIdentifier(tableName)} (${columnsSql})`;
+  const indexType = options.unique ? 'UNIQUE ' : (options.fulltext ? 'FULLTEXT ' : '');
+  const sql = `CREATE ${indexType}INDEX ${escapeIdentifier(indexName)} ON ${escapeIdentifier(tableName)} (${columnsSql})`;
   await connection.query(sql);
   return { skipped: false };
 };

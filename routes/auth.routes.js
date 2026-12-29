@@ -25,7 +25,8 @@ const authController = require('../controllers/authController');
 // Import middleware
 const { 
   isAuthenticated, 
-  redirectIfAuthenticated 
+  redirectIfAuthenticated,
+  authWebLimiter
 } = require('../middlewares');
 
 logger.debug('[ROUTES] Registering auth web routes...');
@@ -50,7 +51,7 @@ logger.debug('[ROUTES] Registered: GET /login');
  * Creates session on successful login.
  * Redirects to home or original destination.
  */
-router.post('/login', authController.loginWeb);
+router.post('/login', authWebLimiter, authController.loginWeb);
 logger.debug('[ROUTES] Registered: POST /login');
 
 /**
@@ -69,7 +70,7 @@ logger.debug('[ROUTES] Registered: GET /register');
  * Creates new user and auto-logs them in.
  * Redirects to home on success.
  */
-router.post('/register', authController.registerWeb);
+router.post('/register', authWebLimiter, authController.registerWeb);
 logger.debug('[ROUTES] Registered: POST /register');
 
 // ===========================================

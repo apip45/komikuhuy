@@ -30,7 +30,7 @@ const router = express.Router();
 const authController = require('../../controllers/authController');
 
 // Import middleware
-const { isAuthenticatedAPI } = require('../../middlewares');
+const { isAuthenticatedAPI, authApiLimiter } = require('../../middlewares');
 
 logger.debug('[ROUTES] Registering auth API routes...');
 
@@ -64,7 +64,7 @@ logger.debug('[ROUTES] Registering auth API routes...');
  * - 409: Conflict (email or username already exists)
  * - 500: Server error
  */
-router.post('/register', authController.registerAPI);
+router.post('/register', authApiLimiter, authController.registerAPI);
 logger.debug('[ROUTES] Registered: POST /api/auth/register');
 
 /**
@@ -93,7 +93,7 @@ logger.debug('[ROUTES] Registered: POST /api/auth/register');
  * - 401: Invalid email/password
  * - 500: Server error
  */
-router.post('/login', authController.loginAPI);
+router.post('/login', authApiLimiter, authController.loginAPI);
 logger.debug('[ROUTES] Registered: POST /api/auth/login');
 
 // ===========================================

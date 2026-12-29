@@ -77,6 +77,19 @@ function clearLogFile() {
   }
 }
 
+// Helper function to strip ANSI color escape codes
+function stripAnsi(text) {
+  return String(text || '').replace(/\u001b\[[0-9;]*m/g, '');
+}
+
+// Helper function to parse console log lines safely across Windows/Unix newlines
+function parseConsoleLines(content, maxLines = 500) {
+  return String(content || '')
+    .split(/\r?\n/)
+    .filter(l => l.trim())
+    .slice(-maxLines);
+}
+
 // Helper function to escape HTML
 function escapeHtml(text) {
   const map = {
@@ -86,13 +99,15 @@ function escapeHtml(text) {
     '"': '&quot;',
     "'": '&#039;'
   };
-  return text.replace(/[&<>"']/g, m => map[m]);
+  return String(text || '').replace(/[&<>"']/g, m => map[m]);
 }
 
 /**
  * Scraper Admin Controller
  */
 const ScraperAdminController = {
+  stripAnsi,
+  parseConsoleLines,
   
   /**
    * Invalidate all scraper-affected caches after a successful scraper run.
@@ -1066,12 +1081,13 @@ const ScraperAdminController = {
   getConsoleHtml(req, res) {
     try {
       const isRunning = !!(runningProcesses.full || runningProcesses.latest);
+      const autoScroll = req.query.autoscroll !== '0';
       let lines = [];
       
       // Read from log file
       if (fs.existsSync(SCRAPER_LOG_FILE)) {
         const content = fs.readFileSync(SCRAPER_LOG_FILE, 'utf8');
-        lines = content.split('\\n').filter(l => l.trim());
+        lines = parseConsoleLines(content, 500);
       }
       
       // Build HTML with auto-refresh if running
@@ -1105,13 +1121,13 @@ const ScraperAdminController = {
       } else {
         for (const line of lines) {
           let cls = 'line';
-          const cleanLine = line.replace(/\\x1b\\[[0-9;]*m/g, '');
+          const cleanLine = stripAnsi(line);
           
-          if (line.includes('[STDERR]')) cls += ' stderr';
-          else if (line.includes('ERROR') || line.includes('error')) cls += ' error';
-          else if (line.includes('SUCCESS') || line.includes('Inserted') || line.includes('Updated')) cls += ' success';
-          else if (line.includes('[SCRAPER]')) cls += ' header';
-          else if (line.includes('Scraping') || line.includes('Processing')) cls += ' info';
+          if (cleanLine.includes('[STDERR]')) cls += ' stderr';
+          else if (cleanLine.includes('ERROR') || cleanLine.includes('error')) cls += ' error';
+          else if (cleanLine.includes('SUCCESS') || cleanLine.includes('Inserted') || cleanLine.includes('Updated')) cls += ' success';
+          else if (cleanLine.includes('[SCRAPER]')) cls += ' header';
+          else if (cleanLine.includes('Scraping') || cleanLine.includes('Processing')) cls += ' info';
           
           html += '<div class="' + cls + '">' + escapeHtml(cleanLine) + '</div>';
         }
@@ -1119,8 +1135,10 @@ const ScraperAdminController = {
       
       html += `
   <script>
-    // Auto-scroll to bottom
-    window.scrollTo(0, document.body.scrollHeight);
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage({ type: 'scraper-console-lines', count: ${lines.length} }, window.location.origin);
+    }
+    ${autoScroll ? 'window.scrollTo(0, document.body.scrollHeight);' : ''}
   </script>
 </body>
 </html>`;
@@ -1128,7 +1146,7 @@ const ScraperAdminController = {
       res.type('html').send(html);
       
     } catch (error) {
-      res.status(500).send('<html><body style="background:#1a1a2e;color:#ff6b6b;padding:20px;">Error: ' + error.message + '</body></html>');
+      res.status(500).send('<html><body style="background:#1a1a2e;color:#ff6b6b;padding:20px;">Error: ' + escapeHtml(error.message) + '</body></html>');
     }
   },
 
@@ -1211,7 +1229,7 @@ const ScraperAdminController = {
       }
       
       const content = fs.readFileSync(result.file, 'utf-8');
-      let lines = content.split('\n').filter(line => line.trim());
+      let lines = content.split(/\r?\n/).filter(line => line.trim()).map(stripAnsi);
       
       result.total = lines.length;
       

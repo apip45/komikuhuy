@@ -47,6 +47,11 @@ logger.info('[APP] Express module loaded');
 const { connectMongoDB } = require('./config/mongo');
 const { createMySQLPool, closeMySQLPool } = require('./config/mysql');
 const { createSessionMiddleware } = require('./config/session');
+const {
+  compressionMiddleware,
+  securityHeaders,
+  apiGeneralLimiter
+} = require('./middlewares');
 
 logger.info('[APP] Configuration modules loaded');
 
@@ -69,6 +74,10 @@ logger.info('[APP] Route modules loaded');
 // Create Express Application
 // ===========================================
 const app = express();
+app.disable('x-powered-by');
+if (process.env.NODE_ENV === 'production') {
+  app.set('trust proxy', 1);
+}
 
 logger.info('[APP] Express application created');
 
@@ -93,6 +102,11 @@ logger.info(`[APP] Views directory: ${path.join(__dirname, 'views')}`);
 // Middleware Configuration
 // ===========================================
 
+// Security headers & gzip compression
+app.use(securityHeaders);
+app.use(compressionMiddleware);
+logger.info('[MIDDLEWARE] Security headers and gzip compression configured');
+
 // Parse JSON request bodies
 // Limit set to 10mb to handle larger payloads if needed
 app.use(express.json({ limit: '10mb' }));
@@ -111,9 +125,7 @@ logger.info(`[MIDDLEWARE] Static files served from: ${path.join(__dirname, 'publ
 // Request logging middleware
 // Logs every incoming request with method and path
 app.use((req, res, next) => {
-  const timestamp = new Date().toISOString();
-  logger.info(`[REQUEST] ${timestamp} - ${req.method} ${req.path}`);
-  logger.info(`${req.method} ${req.path}`);
+  logger.info(`[REQUEST] ${new Date().toISOString()} - ${req.method} ${req.path}`);
   next();
 });
 logger.info('[MIDDLEWARE] Request logging middleware configured');
@@ -176,6 +188,10 @@ const initializeApp = async () => {
     app.use('/', userRoutes);
     logger.info('[ROUTES] ✓ User routes registered at / (bookmarks, history, resume)');
     
+    // API rate limiting (skips /api/health internally)
+    app.use('/api', apiGeneralLimiter);
+    logger.info('[MIDDLEWARE] General API rate limiter configured at /api');
+
     // API routes
     app.use('/api/auth', authApiRoutes);
     logger.info('[ROUTES] ✓ Auth API routes registered at /api/auth');
