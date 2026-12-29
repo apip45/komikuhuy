@@ -27,7 +27,7 @@ const ChapterModel = require('../models/mysql/chapter.model');
 const ImageModel = require('../models/mysql/image.model');
 const { ReadChapter } = require('../models/mongo');
 const HistoryController = require('./historyController');
-const { successResponse, errorResponse, badRequest, serverError } = require('../utils/apiResponse');
+const { ok, notFound, badRequest, serverError } = require('../utils/apiResponse');
 const { cacheService } = require('../services/cacheService');
 
 /**
@@ -293,13 +293,13 @@ const ChapterController = {
       if (!data || !data.chapter) {
         logger.debug(`[CHAPTER_CTRL] API: Chapter not found: ${param}/${chapterParam}`);
         logger.warn(`API: Chapter not found: ${param}/${chapterParam}`);
-        return errorResponse(res, 'Chapter not found', null, 404);
+        return notFound(res, 'Chapter not found');
       }
       
       const { chapter, images, navigation } = data;
       
       // Return JSON response
-      return successResponse(res, 'Chapter retrieved successfully', {
+      return ok(res, 'Chapter retrieved successfully', {
         chapter: {
           id: chapter.id,
           param: chapter.param,
@@ -375,7 +375,7 @@ const ChapterController = {
         chapter = await ChapterModel.findByParams(param, chapterParam);
         
         if (!chapter) {
-          return errorResponse(res, 'Chapter not found', null, 404);
+          return notFound(res, 'Chapter not found');
         }
         
         // Fetch images
@@ -385,7 +385,7 @@ const ChapterController = {
       logger.debug(`[CHAPTER_CTRL] API: Found ${images.length} images`);
       logger.info(`API: Images for ${chapterParam}: ${images.length}`);
       
-      return successResponse(res, 'Images retrieved successfully', {
+      return ok(res, 'Images retrieved successfully', {
         chapterParam,
         images: images.map(img => ({
           pageNumber: img.page_number,

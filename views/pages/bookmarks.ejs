@@ -193,8 +193,10 @@
             </a>
             <!-- Remove Bookmark -->
             <button 
-              onclick="removeBookmarkWithConfirm('<%= bookmark.comicParam %>', '<%= bookmark.title %>', this)"
-              class="p-2.5 bg-red-600/90 text-white rounded-lg hover:bg-red-500 transition-all duration-300 shadow-lg hover:shadow-red-600/50"
+              type="button"
+              data-comic-param="<%= bookmark.comicParam %>"
+              data-comic-title="<%= bookmark.title %>"
+              class="remove-bookmark-btn p-2.5 bg-red-600/90 text-white rounded-lg hover:bg-red-500 transition-all duration-300 shadow-lg hover:shadow-red-600/50"
               title="Hapus dari Bookmark"
             >
               <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -298,37 +300,41 @@ function removeBookmarkWithConfirm(comicParam, comicTitle, button) {
   button.innerHTML = '<svg class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path></svg>';
   
   // API call to remove bookmark
-  fetch(`/api/bookmarks/${comicParam}`, {
+  fetch(`/api/bookmarks/${encodeURIComponent(comicParam)}`, {
     method: 'DELETE',
     headers: {
-      'Content-Type': 'application/json'
-    }
+      'Content-Type': 'application/json',
+      'Accept': 'application/json'
+    },
+    credentials: 'same-origin'
   })
-  .then(response => response.json())
-  .then(data => {
-    if (data.success) {
-      // Smooth fade out animation
-      card.style.transition = 'all 0.3s ease-out';
-      card.style.opacity = '0';
-      card.style.transform = 'scale(0.9)';
-      
-      // Remove from DOM after animation
-      setTimeout(() => {
-        card.remove();
-        
-        // Check if grid is empty now
-        const grid = document.querySelector('.grid');
-        if (grid && grid.children.length === 0) {
-          // Reload page to show empty state
-          window.location.reload();
-        }
-        
-        // Show success notification
-        showNotification('✓ Bookmark berhasil dihapus', 'success');
-      }, 300);
-    } else {
+  .then(async response => {
+    const data = await response.json();
+    if (!response.ok || !(data.status === 'success' || data.success === true)) {
       throw new Error(data.message || 'Gagal menghapus bookmark');
     }
+    return data;
+  })
+  .then(() => {
+    // Smooth fade out animation
+    card.style.transition = 'all 0.3s ease-out';
+    card.style.opacity = '0';
+    card.style.transform = 'scale(0.9)';
+    
+    // Remove from DOM after animation
+    setTimeout(() => {
+      card.remove();
+      
+      // Check if grid is empty now
+      const grid = document.querySelector('.grid');
+      if (grid && grid.children.length === 0) {
+        // Reload page to show empty state
+        window.location.reload();
+      }
+      
+      // Show success notification
+      showNotification('✓ Bookmark berhasil dihapus', 'success');
+    }, 300);
   })
   .catch(error => {
     console.error('Error removing bookmark:', error);
@@ -368,10 +374,16 @@ function showNotification(message, type = 'info') {
   }, 3000);
 }
 
-// Add lazy loading for images
+// Attach click listeners safely using data attributes (avoids quote breakage / XSS)
 document.addEventListener('DOMContentLoaded', function() {
-  // Lazy loading already handled by loading="lazy" attribute
-  
+  document.querySelectorAll('.remove-bookmark-btn').forEach(btn => {
+    btn.addEventListener('click', function(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      removeBookmarkWithConfirm(this.dataset.comicParam, this.dataset.comicTitle, this);
+    });
+  });
+
   // Add loading error handler for all images
   const images = document.querySelectorAll('img[src]');
   images.forEach(img => {

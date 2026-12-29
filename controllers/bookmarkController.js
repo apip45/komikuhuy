@@ -28,7 +28,6 @@ const logger = require('../utils/smartLogger');
 const Bookmark = require('../models/mongo/Bookmark');
 const ComicModel = require('../models/mysql/comic.model');
 const { 
-  successResponse, 
   created, 
   ok, 
   notFound, 
@@ -339,7 +338,7 @@ const BookmarkController = {
       
       logger.info(`[Bookmark API] List: user ${userId}, page ${page}`);
       
-      return successResponse(res, 'Bookmarks retrieved successfully', {
+      return ok(res, 'Bookmarks retrieved successfully', {
         bookmarks: formattedBookmarks,
         pagination: {
           current: page,
@@ -371,7 +370,7 @@ const BookmarkController = {
     try {
       const isBookmarked = await Bookmark.isBookmarked(userId, comicParam);
       
-      return successResponse(res, 'Bookmark status retrieved', {
+      return ok(res, 'Bookmark status retrieved', {
         comicParam,
         isBookmarked
       });
@@ -419,7 +418,7 @@ const BookmarkController = {
       
       logger.info(`[Bookmark API] Toggled: ${comicParam}, added: ${added}`);
       
-      return successResponse(res, added ? 'Bookmark added' : 'Bookmark removed', {
+      return ok(res, added ? 'Bookmark added' : 'Bookmark removed', {
         comicParam,
         isBookmarked: added,
         bookmark: added ? {
@@ -459,7 +458,7 @@ const BookmarkController = {
       
       const statuses = await Bookmark.getBookmarkStatuses(userId, limitedParams);
       
-      return successResponse(res, 'Bookmark statuses retrieved', {
+      return ok(res, 'Bookmark statuses retrieved', {
         statuses
       });
       

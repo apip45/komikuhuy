@@ -95,6 +95,27 @@ function escapeHtml(text) {
 const ScraperAdminController = {
   
   /**
+   * Invalidate all scraper-affected caches after a successful scraper run.
+   *
+   * @param {string} contextLabel - Short label for logs (e.g. 'full scrape')
+   * @returns {object} Summary of cleared cache entries
+   */
+  invalidateScraperCaches(contextLabel = 'scrape') {
+    statsService.invalidateCache();
+    const chapterCleared = cacheService.clearByPattern('chapter:');
+    const comicCleared = cacheService.clearByPattern('comic:');
+    const listCleared = cacheService.clearByPattern('comics:list');
+    cacheService.invalidateHomepage();
+    cacheService.delete(cacheService.genresKey());
+
+    logger.info(
+      `Caches invalidated after ${contextLabel}: chapter=${chapterCleared}, comic=${comicCleared}, list=${listCleared}`
+    );
+
+    return { chapterCleared, comicCleared, listCleared };
+  },
+
+  /**
    * Render scraper control page
    * GET /admin/scraper
    */
@@ -353,25 +374,7 @@ const ScraperAdminController = {
         
         // Invalidate caches to refresh counts and data
         if (code === 0) {
-          // Invalidate stats cache
-          statsService.invalidateCache();
-          logger.info('Stats cache invalidated after successful full scrape');
-          
-          // Invalidate ALL chapter caches (full scrape updates everything)
-          const cleared = cacheService.clearByPattern('chapter:*');
-          logger.info(`Chapter cache cleared: ${cleared} entries (full scrape)`);
-          
-          // Also clear comic detail caches (chapter lists changed)
-          const comicCleared = cacheService.clearByPattern('comic:*');
-          logger.info(`Comic cache cleared: ${comicCleared} entries (full scrape)`);
-          
-          // Clear homepage cache (featured comics and stats changed)
-          cacheService.invalidateHomepage();
-          logger.info('Homepage cache cleared (full scrape)');
-          
-          // Clear genres cache (new genres might be discovered)
-          cacheService.delete(cacheService.genresKey());
-          logger.info('Genres cache cleared (full scrape)');
+          ScraperAdminController.invalidateScraperCaches('full scrape');
         }
         
         // Save state
@@ -514,25 +517,7 @@ const ScraperAdminController = {
         
         // Invalidate caches to refresh counts and data
         if (code === 0) {
-          // Invalidate stats cache
-          statsService.invalidateCache();
-          logger.info('Stats cache invalidated after successful latest scrape');
-          
-          // Invalidate chapter/comic caches (latest comics might have new chapters)
-          // Note: We clear all because we don't know which comics were updated
-          const chapterCleared = cacheService.clearByPattern('chapter:*');
-          logger.info(`Chapter cache cleared: ${chapterCleared} entries (latest scrape)`);
-          
-          const comicCleared = cacheService.clearByPattern('comic:*');
-          logger.info(`Comic cache cleared: ${comicCleared} entries (latest scrape)`);
-          
-          // Also clear homepage cache (featured comics might change)
-          cacheService.invalidateHomepage();
-          logger.info('Homepage cache cleared (latest scrape)');
-          
-          // Clear genres cache (new genres might be discovered)
-          cacheService.delete(cacheService.genresKey());
-          logger.info('Genres cache cleared (latest scrape)');
+          ScraperAdminController.invalidateScraperCaches('latest scrape');
         }
         
         // Save state
@@ -666,10 +651,9 @@ const ScraperAdminController = {
         scraperOutput.full.exitCode = code;
         runningProcesses.full = null;
         
-        // Invalidate stats cache to refresh counts
+        // Invalidate caches to refresh counts and data
         if (code === 0) {
-          statsService.invalidateCache();
-          logger.info('Stats cache invalidated after successful fix chapters');
+          ScraperAdminController.invalidateScraperCaches('fix chapters');
         }
         
         ScraperAdminController.saveState('fix-chapters', scraperOutput.full);
@@ -821,10 +805,9 @@ const ScraperAdminController = {
         scraperOutput.full.exitCode = code;
         runningProcesses.full = null;
         
-        // Invalidate stats cache to refresh counts
+        // Invalidate caches to refresh counts and data
         if (code === 0) {
-          statsService.invalidateCache();
-          logger.info('Stats cache invalidated after successful single comic scrape');
+          ScraperAdminController.invalidateScraperCaches('single comic scrape');
         }
         
         ScraperAdminController.saveState('single-comic', scraperOutput.full);
