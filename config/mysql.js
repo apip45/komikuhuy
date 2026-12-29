@@ -19,6 +19,29 @@ const logger = require('../utils/smartLogger');
 let pool = null;
 
 /**
+ * Resolve slow-query warning threshold in milliseconds.
+ *
+ * @returns {number}
+ */
+const getSlowQueryThresholdMs = () => {
+  return Math.max(1, parseInt(process.env.SLOW_QUERY_MS, 10) || 300);
+};
+
+/**
+ * Collapse SQL whitespace and truncate for safe, readable logging.
+ * Never includes raw bound parameter values.
+ *
+ * @param {string} sql
+ * @param {number} [maxLength=200]
+ * @returns {string}
+ */
+const normalizeSqlPreview = (sql, maxLength = 200) => {
+  const collapsed = String(sql || '').replace(/\s+/g, ' ').trim();
+  if (collapsed.length <= maxLength) return collapsed;
+  return collapsed.slice(0, maxLength) + '...';
+};
+
+/**
  * Create MySQL connection pool
  * Uses connection pooling for better performance and resource management
  */
@@ -32,16 +55,20 @@ const createMySQLPool = async () => {
       }
     }
 
-    logger.info('[MYSQL] Creating connection pool...');
-    logger.info(`[MYSQL] Host: ${process.env.MYSQL_HOST}`);
-    logger.info(`[MYSQL] Port: ${process.env.MYSQL_PORT || 3306}`);
-    logger.info(`[MYSQL] Database: ${process.env.MYSQL_DATABASE}`);
-    logger.info(`[MYSQL] User: ${process.env.MYSQL_USER}`);
+    const port = parseInt(process.env.MYSQL_PORT, 10) || 3306;
+    logger.info('[MYSQL] Creating connection pool...', {
+      category: 'db',
+      host: process.env.MYSQL_HOST,
+      port,
+      database: process.env.MYSQL_DATABASE,
+      user: process.env.MYSQL_USER,
+      connectionLimit: 10
+    });
 
     // Create connection pool
     pool = mysql.createPool({
       host: process.env.MYSQL_HOST,
-      port: parseInt(process.env.MYSQL_PORT) || 3306,
+      port,
       user: process.env.MYSQL_USER,
       password: process.env.MYSQL_PASSWORD || '',
       database: process.env.MYSQL_DATABASE,
@@ -54,21 +81,20 @@ const createMySQLPool = async () => {
       keepAliveInitialDelay: 0
     });
 
-    logger.info('[MYSQL] Pool created. Testing connection...');
-
     // Test the connection
     const connection = await pool.getConnection();
-    logger.info('[MYSQL] ✓ Connection test successful');
-    logger.info('[MYSQL] ✓ MySQL connected successfully');
-    logger.info(`[MYSQL] Connection pool size: 10`);
-    logger.info('MySQL connected successfully');
+    logger.info('[MYSQL] MySQL connected successfully', {
+      category: 'db',
+      host: process.env.MYSQL_HOST,
+      database: process.env.MYSQL_DATABASE,
+      poolSize: 10
+    });
     connection.release();
 
     return pool;
 
   } catch (error) {
-    logger.error(`[MYSQL] ✗ Failed to connect: ${error.message}`);
-    logger.error(`Failed to connect to MySQL: ${error.message}`);
+    logger.error('Failed to connect to MySQL', { category: 'db', err: error });
     throw error;
   }
 };
@@ -91,11 +117,29 @@ const getMySQLPool = () => {
  * @returns {Promise<Array>} Query results
  */
 const query = async (sql, params = []) => {
+  const startNs = process.hrtime.bigint();
   try {
     const [results] = await getMySQLPool().execute(sql, params);
+    const durationMs = Number((Number(process.hrtime.bigint() - startNs) / 1e6).toFixed(2));
+    const thresholdMs = getSlowQueryThresholdMs();
+    if (durationMs >= thresholdMs) {
+      logger.warn('Slow MySQL query detected', {
+        category: 'db',
+        durationMs,
+        thresholdMs,
+        sqlPreview: normalizeSqlPreview(sql),
+        paramCount: Array.isArray(params) ? params.length : 0
+      });
+    }
     return results;
   } catch (error) {
-    logger.error(`MySQL query error: ${error.message}`);
+    const durationMs = Number((Number(process.hrtime.bigint() - startNs) / 1e6).toFixed(2));
+    logger.error('MySQL query error', {
+      category: 'db',
+      err: error,
+      durationMs,
+      sqlPreview: normalizeSqlPreview(sql)
+    });
     throw error;
   }
 };
@@ -138,5 +182,7 @@ module.exports = {
   getMySQLPool,
   query,
   transaction,
-  closeMySQLPool
+  closeMySQLPool,
+  getSlowQueryThresholdMs,
+  normalizeSqlPreview
 };

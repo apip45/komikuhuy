@@ -33,6 +33,7 @@
  */
 
 const logger = require('../utils/smartLogger');
+const requestContext = require('../utils/requestContext');
 const User = require('../models/mongo/User');
 const { unauthorized } = require('../utils/apiResponse');
 
@@ -89,6 +90,10 @@ const isAuthenticated = async (req, res, next) => {
     
     // Attach user to request for use in route handlers
     req.user = user;
+    requestContext.updateContext({
+      userId: user._id ? String(user._id) : null,
+      username: user.username || null
+    });
     
     logger.debug(`[AUTH] ✓ User authenticated: ${user.username} (${user.role})`);
     next();
@@ -141,6 +146,10 @@ const isAuthenticatedAPI = async (req, res, next) => {
     
     // Attach user to request
     req.user = user;
+    requestContext.updateContext({
+      userId: user._id ? String(user._id) : null,
+      username: user.username || null
+    });
     
     logger.debug(`[AUTH-API] ✓ User authenticated: ${user.username}`);
     next();
@@ -170,6 +179,10 @@ const attachUser = async (req, res, next) => {
       const user = await User.findById(req.session.userId);
       if (user && user.isActive) {
         req.user = user;
+        requestContext.updateContext({
+          userId: user._id ? String(user._id) : null,
+          username: user.username || null
+        });
         logger.debug(`[AUTH] User attached to request: ${user.username}`);
       }
     }
