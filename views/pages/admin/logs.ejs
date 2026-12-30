@@ -1,188 +1,185 @@
-<%# Admin System & Scraper Logs Viewer Page (NDJSON + Plain Text) %>
+<%# Admin System & Scraper Logs Viewer Page (Cobalt Glass Editorial) %>
 
-<!-- Header -->
-<div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
-  <div>
-    <h2 class="text-2xl font-bold text-white">System & Scraper Logs</h2>
-    <p class="text-gray-400 text-sm mt-1">Monitor structured Pino logs, security audits, HTTP traffic, and scraper output</p>
-  </div>
-  
-  <div class="flex flex-wrap items-center gap-3">
-    <select
-      id="log-source"
-      aria-label="Log source"
-      class="px-3 py-2 bg-dark-300 border border-dark-100 rounded-lg text-gray-200 text-sm focus:outline-none focus:border-neon-600"
-    >
-      <option value="app" selected>Application Logs (app)</option>
-      <option value="error">Error Logs (error)</option>
-      <option value="audit">Security / Audit Logs (audit)</option>
-      <option value="scraper">Scraper Logs (scraper)</option>
-    </select>
-
-    <select
-      id="log-category"
-      aria-label="Log category"
-      class="px-3 py-2 bg-dark-300 border border-dark-100 rounded-lg text-gray-200 text-sm focus:outline-none focus:border-neon-600"
-    >
-      <option value="all" selected>All Categories</option>
-      <option value="http">HTTP</option>
-      <option value="db">Database</option>
-      <option value="audit">Audit</option>
-    </select>
-
-    <button
-      type="button"
-      id="refresh-logs-btn"
-      class="px-4 py-2 bg-neon-600 hover:bg-neon-700 text-white rounded-lg transition-colors flex items-center gap-2 text-sm"
-    >
-      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
-      </svg>
-      Refresh
-    </button>
-    
-    <a
-      id="download-logs-link"
-      href="/admin/logs/download?source=app"
-      class="px-4 py-2 bg-dark-300 hover:bg-dark-200 text-gray-300 rounded-lg transition-colors flex items-center gap-2 text-sm"
-    >
-      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
-      </svg>
-      Download
-    </a>
-  </div>
-</div>
-
-<!-- Level Filter Tabs -->
-<div class="flex flex-wrap items-center justify-between gap-3 mb-6">
-  <div class="flex flex-wrap gap-2">
-    <button type="button" class="filter-btn px-4 py-2 rounded-lg transition-colors bg-neon-600 text-white text-sm" data-filter="all">
-      All Levels
-    </button>
-    <button type="button" class="filter-btn px-4 py-2 rounded-lg transition-colors bg-dark-300 text-gray-300 hover:bg-dark-200 text-sm" data-filter="error">
-      <span class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-red-400"></span>Errors / Fatal</span>
-    </button>
-    <button type="button" class="filter-btn px-4 py-2 rounded-lg transition-colors bg-dark-300 text-gray-300 hover:bg-dark-200 text-sm" data-filter="warn">
-      <span class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-yellow-400"></span>Warnings</span>
-    </button>
-    <button type="button" class="filter-btn px-4 py-2 rounded-lg transition-colors bg-dark-300 text-gray-300 hover:bg-dark-200 text-sm" data-filter="info">
-      <span class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-neon-400"></span>Info</span>
-    </button>
-    <button type="button" class="filter-btn px-4 py-2 rounded-lg transition-colors bg-dark-300 text-gray-300 hover:bg-dark-200 text-sm" data-filter="debug">
-      <span class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-gray-400"></span>Debug</span>
-    </button>
-  </div>
-
-  <div id="active-reqid-bar" class="hidden items-center gap-2 px-3 py-1.5 bg-purple-900/40 border border-purple-500/40 rounded-lg text-xs text-purple-200">
-    <span>reqId:</span>
-    <code id="active-reqid-value" class="font-mono text-purple-100"></code>
-    <button type="button" id="clear-reqid-btn" class="ml-1 px-1.5 py-0.5 rounded bg-purple-800/60 hover:bg-purple-700 text-white">&times;</button>
-  </div>
-</div>
-
-<!-- Log Stats -->
-<div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-  <div class="bg-dark-300 rounded-lg p-4 text-center">
-    <p id="stat-total" class="text-2xl font-bold text-white">0</p>
-    <p class="text-sm text-gray-400">Total Entries</p>
-  </div>
-  <div class="bg-dark-300 rounded-lg p-4 text-center">
-    <p id="stat-errors" class="text-2xl font-bold text-red-400">0</p>
-    <p class="text-sm text-gray-400">Errors / Fatal</p>
-  </div>
-  <div class="bg-dark-300 rounded-lg p-4 text-center">
-    <p id="stat-warnings" class="text-2xl font-bold text-yellow-400">0</p>
-    <p class="text-sm text-gray-400">Warnings</p>
-  </div>
-  <div class="bg-dark-300 rounded-lg p-4 text-center">
-    <p id="stat-events" class="text-2xl font-bold text-emerald-400">0</p>
-    <p class="text-sm text-gray-400">Audit / HTTP</p>
-  </div>
-</div>
-
-<!-- Search -->
-<div class="mb-6 card p-4">
-  <div class="flex flex-col sm:flex-row gap-3">
-    <input
-      type="text"
-      id="search-input"
-      placeholder="Search message, user, route, event, or reqId..."
-      class="flex-1 px-4 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white placeholder-gray-500 text-sm focus:outline-none focus:border-neon-600"
-    >
-    <button type="button" id="search-btn" class="px-6 py-2 bg-neon-600 hover:bg-neon-700 text-white rounded-lg transition-colors text-sm">
-      Search
-    </button>
-    <button type="button" id="clear-search-btn" class="px-6 py-2 bg-dark-300 hover:bg-dark-200 text-gray-300 rounded-lg transition-colors text-sm">
-      Clear
-    </button>
-  </div>
-</div>
-
-<!-- Log Viewer -->
-<div class="card overflow-hidden">
-  <div class="p-4 bg-dark-300 border-b border-dark-100 flex flex-wrap items-center justify-between gap-3">
-    <div class="flex items-center gap-3 min-w-0">
-      <svg class="w-5 h-5 text-neon-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
-      </svg>
-      <h3 class="text-lg font-semibold text-white">Log Viewer</h3>
-      <span id="log-file" class="text-xs font-mono text-gray-400 truncate"></span>
+<div class="space-y-6">
+  <!-- Header & Toolbar -->
+  <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+    <div>
+      <h2 class="font-display text-2xl sm:text-3xl font-extrabold text-primary">System &amp; Scraper Logs</h2>
+      <p class="text-secondary text-sm mt-1">Pantau log terstruktur Pino, audit keamanan, trafik HTTP, dan output scraper.</p>
     </div>
-    
-    <div class="flex items-center gap-3">
-      <span id="shown-count" class="text-xs text-gray-400"></span>
+
+    <div class="glass-surface rounded-2xl p-2 flex flex-wrap items-center gap-2">
       <select
-        id="lines-limit"
-        aria-label="Lines limit"
-        class="px-3 py-1 bg-dark-400 border border-dark-100 rounded text-gray-300 text-sm focus:outline-none focus:border-neon-600"
+        id="log-source"
+        aria-label="Log source"
+        class="input-field h-9 px-3 rounded-xl text-xs sm:text-sm cursor-pointer"
       >
-        <option value="100">Last 100</option>
-        <option value="200" selected>Last 200</option>
-        <option value="500">Last 500</option>
-        <option value="1000">Last 1000</option>
-        <option value="2000">Last 2000</option>
+        <option value="app" selected>Application (app)</option>
+        <option value="error">Error (error)</option>
+        <option value="audit">Security / Audit (audit)</option>
+        <option value="scraper">Scraper (scraper)</option>
       </select>
+
+      <select
+        id="log-category"
+        aria-label="Log category"
+        class="input-field h-9 px-3 rounded-xl text-xs sm:text-sm cursor-pointer"
+      >
+        <option value="all" selected>All Categories</option>
+        <option value="http">HTTP</option>
+        <option value="db">Database</option>
+        <option value="audit">Audit</option>
+      </select>
+
+      <button type="button" id="refresh-logs-btn" class="btn-primary h-9 px-3.5 rounded-xl text-xs sm:text-sm">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" />
+        </svg>
+        <span>Refresh</span>
+      </button>
+
+      <a id="download-logs-link" href="/admin/logs/download?source=app" class="btn-glass h-9 px-3.5 rounded-xl text-xs sm:text-sm">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
+        </svg>
+        <span>Download</span>
+      </a>
     </div>
   </div>
-  
-  <div
-    id="log-viewer"
-    class="p-3 font-mono text-xs overflow-auto bg-dark-400 divide-y divide-dark-300/40"
-    style="min-height: 480px; max-height: 700px;"
-  >
-    <p class="text-gray-500 p-2">Loading logs...</p>
+
+  <!-- Level Filter Pills & Active reqId -->
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div class="flex flex-wrap gap-2">
+      <button type="button" class="filter-btn btn-primary h-9 px-3.5 rounded-xl text-xs sm:text-sm" data-filter="all">
+        All Levels
+      </button>
+      <button type="button" class="filter-btn btn-glass h-9 px-3.5 rounded-xl text-xs sm:text-sm" data-filter="error">
+        <span class="w-2 h-2 rounded-full bg-red-500"></span>
+        <span>Errors / Fatal</span>
+      </button>
+      <button type="button" class="filter-btn btn-glass h-9 px-3.5 rounded-xl text-xs sm:text-sm" data-filter="warn">
+        <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+        <span>Warnings</span>
+      </button>
+      <button type="button" class="filter-btn btn-glass h-9 px-3.5 rounded-xl text-xs sm:text-sm" data-filter="info">
+        <span class="w-2 h-2 rounded-full bg-sky-500"></span>
+        <span>Info</span>
+      </button>
+      <button type="button" class="filter-btn btn-glass h-9 px-3.5 rounded-xl text-xs sm:text-sm" data-filter="debug">
+        <span class="w-2 h-2 rounded-full bg-slate-400"></span>
+        <span>Debug</span>
+      </button>
+    </div>
+
+    <div id="active-reqid-bar" class="hidden items-center gap-2 px-3 py-1.5 rounded-xl bg-accent-soft border border-[var(--glass-border)] text-xs text-accent">
+      <span>reqId:</span>
+      <code id="active-reqid-value" class="font-mono font-semibold"></code>
+      <button type="button" id="clear-reqid-btn" class="ml-1 w-5 h-5 rounded-md hover:bg-subtle text-primary font-bold" aria-label="Hapus filter reqId">&times;</button>
+    </div>
+  </div>
+
+  <!-- Stats -->
+  <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+    <div class="surface-card rounded-2xl p-4">
+      <p id="stat-total" class="font-display text-2xl font-extrabold text-primary tabular-nums">0</p>
+      <p class="text-xs text-muted mt-0.5">Total Entries</p>
+    </div>
+    <div class="surface-card rounded-2xl p-4">
+      <p id="stat-errors" class="font-display text-2xl font-extrabold text-red-500 dark:text-red-400 tabular-nums">0</p>
+      <p class="text-xs text-muted mt-0.5">Errors / Fatal</p>
+    </div>
+    <div class="surface-card rounded-2xl p-4">
+      <p id="stat-warnings" class="font-display text-2xl font-extrabold text-amber-600 dark:text-amber-400 tabular-nums">0</p>
+      <p class="text-xs text-muted mt-0.5">Warnings</p>
+    </div>
+    <div class="surface-card rounded-2xl p-4">
+      <p id="stat-events" class="font-display text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums">0</p>
+      <p class="text-xs text-muted mt-0.5">Audit / HTTP</p>
+    </div>
+  </div>
+
+  <!-- Search Bar -->
+  <div class="glass-surface rounded-2xl p-3.5">
+    <div class="flex flex-col sm:flex-row gap-2.5">
+      <input
+        type="text"
+        id="search-input"
+        placeholder="Cari pesan, user, route, event, atau reqId..."
+        class="input-glass flex-1 h-10 px-4 rounded-xl text-sm"
+      >
+      <button type="button" id="search-btn" class="btn-primary h-10 px-5 rounded-xl text-sm">
+        Cari
+      </button>
+      <button type="button" id="clear-search-btn" class="btn-glass h-10 px-4 rounded-xl text-sm">
+        Reset
+      </button>
+    </div>
+  </div>
+
+  <!-- Log Viewer Panel -->
+  <div class="surface-card rounded-2xl overflow-hidden">
+    <div class="px-4 sm:px-5 py-3.5 bg-subtle/60 border-b border-subtle flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <span class="w-2.5 h-2.5 rounded-full bg-[var(--accent)] flex-shrink-0"></span>
+        <h3 class="font-display text-sm sm:text-base font-bold text-primary">Log Viewer</h3>
+        <span id="log-file" class="text-xs font-mono text-muted truncate"></span>
+      </div>
+
+      <div class="flex items-center gap-3">
+        <span id="shown-count" class="text-xs font-mono text-secondary tabular-nums"></span>
+        <select
+          id="lines-limit"
+          aria-label="Lines limit"
+          class="input-field h-8 px-2.5 rounded-lg text-xs cursor-pointer"
+        >
+          <option value="100">Last 100</option>
+          <option value="200" selected>Last 200</option>
+          <option value="500">Last 500</option>
+          <option value="1000">Last 1000</option>
+          <option value="2000">Last 2000</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- High-contrast terminal viewport legible in both Light & Dark mode -->
+    <div
+      id="log-viewer"
+      class="p-3 font-mono text-xs overflow-auto bg-[#070b14] text-slate-100 divide-y divide-slate-800/70"
+      style="min-height: 480px; max-height: 700px;"
+    >
+      <p class="text-slate-400 p-2">Memuat log...</p>
+    </div>
   </div>
 </div>
 
 <script>
-(function() {
-  let currentLevel = 'all';
-  let currentReqId = '';
-  let searchQuery = '';
+(function () {
+  var currentLevel = 'all';
+  var currentReqId = '';
+  var searchQuery = '';
 
-  const sourceEl = document.getElementById('log-source');
-  const categoryEl = document.getElementById('log-category');
-  const limitEl = document.getElementById('lines-limit');
-  const searchEl = document.getElementById('search-input');
-  const downloadEl = document.getElementById('download-logs-link');
-  const viewerEl = document.getElementById('log-viewer');
-  const fileEl = document.getElementById('log-file');
-  const shownEl = document.getElementById('shown-count');
-  const reqIdBar = document.getElementById('active-reqid-bar');
-  const reqIdValue = document.getElementById('active-reqid-value');
+  var sourceEl = document.getElementById('log-source');
+  var categoryEl = document.getElementById('log-category');
+  var limitEl = document.getElementById('lines-limit');
+  var searchEl = document.getElementById('search-input');
+  var downloadEl = document.getElementById('download-logs-link');
+  var viewerEl = document.getElementById('log-viewer');
+  var fileEl = document.getElementById('log-file');
+  var shownEl = document.getElementById('shown-count');
+  var reqIdBar = document.getElementById('active-reqid-bar');
+  var reqIdValue = document.getElementById('active-reqid-value');
 
-  const LEVEL_BADGE = {
+  var LEVEL_BADGE = {
     fatal: 'bg-red-700/80 text-white border-red-400/50',
     error: 'bg-red-900/60 text-red-300 border-red-500/40',
-    warn: 'bg-yellow-900/60 text-yellow-300 border-yellow-500/40',
+    warn: 'bg-amber-900/60 text-amber-300 border-amber-500/40',
     info: 'bg-sky-900/60 text-sky-300 border-sky-500/40',
-    debug: 'bg-gray-800 text-gray-300 border-gray-600/50',
-    trace: 'bg-gray-900 text-gray-400 border-gray-700/50'
+    debug: 'bg-slate-800 text-slate-300 border-slate-600/50',
+    trace: 'bg-slate-900 text-slate-400 border-slate-700/50'
   };
 
   function escapeHtml(text) {
-    const div = document.createElement('div');
+    var div = document.createElement('div');
     div.textContent = text == null ? '' : String(text);
     return div.innerHTML;
   }
@@ -193,13 +190,13 @@
 
   function highlightSearch(safeText, query) {
     if (!query) return safeText;
-    const regex = new RegExp('(' + escapeRegex(escapeHtml(query)) + ')', 'gi');
-    return safeText.replace(regex, '<mark class="bg-yellow-500/30 text-yellow-200 px-0.5 rounded">$1</mark>');
+    var regex = new RegExp('(' + escapeRegex(escapeHtml(query)) + ')', 'gi');
+    return safeText.replace(regex, '<mark class="bg-amber-400/30 text-amber-200 px-0.5 rounded">$1</mark>');
   }
 
   function formatTime(iso) {
     if (!iso) return '';
-    const d = new Date(iso);
+    var d = new Date(iso);
     if (isNaN(d.getTime())) return String(iso);
     return d.toLocaleString('id-ID', {
       year: 'numeric',
@@ -212,7 +209,7 @@
   }
 
   function updateDownloadLink() {
-    const source = sourceEl.value || 'app';
+    var source = sourceEl.value || 'app';
     downloadEl.href = '/admin/logs/download?source=' + encodeURIComponent(source);
   }
 
@@ -228,83 +225,83 @@
   }
 
   function updateStats(stats) {
-    const safe = stats || {};
-    document.getElementById('stat-total').textContent = (safe.total || 0).toLocaleString();
-    document.getElementById('stat-errors').textContent = (safe.errors || 0).toLocaleString();
-    document.getElementById('stat-warnings').textContent = (safe.warnings || 0).toLocaleString();
-    document.getElementById('stat-events').textContent = (((safe.audit || 0) + (safe.http || 0))).toLocaleString();
+    var safe = stats || {};
+    document.getElementById('stat-total').textContent = (safe.total || 0).toLocaleString('id-ID');
+    document.getElementById('stat-errors').textContent = (safe.errors || 0).toLocaleString('id-ID');
+    document.getElementById('stat-warnings').textContent = (safe.warnings || 0).toLocaleString('id-ID');
+    document.getElementById('stat-events').textContent = (((safe.audit || 0) + (safe.http || 0))).toLocaleString('id-ID');
   }
 
   function renderLogs(entries, exists) {
     if (!exists) {
       shownEl.textContent = '0 shown';
-      viewerEl.innerHTML = '<p class="text-gray-500 p-4">Log file for this source has not been created yet.</p>';
+      viewerEl.innerHTML = '<p class="text-slate-400 p-4">File log untuk sumber ini belum dibuat.</p>';
       return;
     }
 
     if (!Array.isArray(entries) || entries.length === 0) {
       shownEl.textContent = '0 shown';
-      viewerEl.innerHTML = '<p class="text-gray-500 p-4">No log entries matching the selected filters.</p>';
+      viewerEl.innerHTML = '<p class="text-slate-400 p-4">Tidak ada entri log yang cocok dengan filter.</p>';
       return;
     }
 
-    shownEl.textContent = entries.length.toLocaleString() + ' shown';
+    shownEl.textContent = entries.length.toLocaleString('id-ID') + ' shown';
 
-    viewerEl.innerHTML = entries.map(function(entry) {
-      const level = (entry.level || 'info').toLowerCase();
-      const badgeCls = LEVEL_BADGE[level] || LEVEL_BADGE.info;
+    viewerEl.innerHTML = entries.map(function (entry) {
+      var level = (entry.level || 'info').toLowerCase();
+      var badgeCls = LEVEL_BADGE[level] || LEVEL_BADGE.info;
 
       if (entry.format !== 'json') {
-        return '<div class="py-1.5 px-2 hover:bg-dark-300/30 flex items-start gap-2">' +
+        return '<div class="py-1.5 px-2 hover:bg-slate-900/70 flex items-start gap-2">' +
           '<span class="px-1.5 py-0.5 rounded border text-[10px] uppercase flex-shrink-0 ' + badgeCls + '">' + escapeHtml(level) + '</span>' +
-          '<span class="text-gray-300 whitespace-pre-wrap break-all">' + highlightSearch(escapeHtml(entry.raw || entry.msg || ''), searchQuery) + '</span>' +
+          '<span class="text-slate-200 whitespace-pre-wrap break-all">' + highlightSearch(escapeHtml(entry.raw || entry.msg || ''), searchQuery) + '</span>' +
         '</div>';
       }
 
-      const parts = [];
+      var parts = [];
       if (entry.time) {
-        parts.push('<span class="text-gray-500 flex-shrink-0">' + escapeHtml(formatTime(entry.time)) + '</span>');
+        parts.push('<span class="text-slate-500 flex-shrink-0">' + escapeHtml(formatTime(entry.time)) + '</span>');
       }
       parts.push('<span class="px-1.5 py-0.5 rounded border text-[10px] uppercase font-semibold flex-shrink-0 ' + badgeCls + '">' + escapeHtml(level) + '</span>');
       if (entry.category) {
-        parts.push('<span class="px-1.5 py-0.5 rounded bg-indigo-900/50 text-indigo-300 text-[10px] uppercase flex-shrink-0">' + escapeHtml(entry.category) + '</span>');
+        parts.push('<span class="px-1.5 py-0.5 rounded bg-sky-900/50 text-sky-300 text-[10px] uppercase flex-shrink-0">' + escapeHtml(entry.category) + '</span>');
       }
       if (entry.event) {
         parts.push('<span class="px-1.5 py-0.5 rounded bg-emerald-900/40 text-emerald-300 text-[10px] flex-shrink-0">' + escapeHtml(entry.event) + '</span>');
       }
       if (entry.reqId) {
         parts.push(
-          '<button type="button" class="reqid-chip px-1.5 py-0.5 rounded bg-purple-900/40 hover:bg-purple-800/70 text-purple-300 text-[10px] flex-shrink-0" data-reqid="' + escapeHtml(entry.reqId) + '" title="Filter by this request ID">' +
+          '<button type="button" class="reqid-chip px-1.5 py-0.5 rounded bg-indigo-900/50 hover:bg-indigo-800/70 text-indigo-200 text-[10px] flex-shrink-0" data-reqid="' + escapeHtml(entry.reqId) + '" title="Filter berdasarkan reqId ini">' +
           escapeHtml(String(entry.reqId).slice(0, 12)) +
           '</button>'
         );
       }
       if (entry.username || entry.userId) {
-        const who = entry.username || String(entry.userId).slice(0, 8);
-        parts.push('<span class="px-1.5 py-0.5 rounded bg-dark-200 text-gray-300 text-[10px] flex-shrink-0">@' + escapeHtml(who) + '</span>');
+        var who = entry.username || String(entry.userId).slice(0, 8);
+        parts.push('<span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px] flex-shrink-0">@' + escapeHtml(who) + '</span>');
       }
       if (entry.responseTime != null) {
-        parts.push('<span class="text-gray-400 text-[10px] flex-shrink-0">' + escapeHtml(entry.responseTime) + 'ms</span>');
+        parts.push('<span class="text-slate-400 text-[10px] flex-shrink-0">' + escapeHtml(entry.responseTime) + 'ms</span>');
       }
 
-      const msgHtml = highlightSearch(escapeHtml(entry.msg || ''), searchQuery);
+      var msgHtml = highlightSearch(escapeHtml(entry.msg || ''), searchQuery);
 
-      const hasDetails = Boolean(entry.err || (entry.meta && Object.keys(entry.meta).length > 0));
-      let detailsHtml = '';
+      var hasDetails = Boolean(entry.err || (entry.meta && Object.keys(entry.meta).length > 0));
+      var detailsHtml = '';
       if (hasDetails) {
-        const detailObj = {};
+        var detailObj = {};
         if (entry.meta) Object.assign(detailObj, entry.meta);
         if (entry.err) detailObj.err = entry.err;
         detailsHtml = '<details class="mt-1 ml-2">' +
-          '<summary class="cursor-pointer text-[11px] text-neon-400 hover:underline select-none">Details</summary>' +
-          '<pre class="mt-1 p-2 bg-dark-500 border border-dark-100 rounded text-[11px] text-gray-300 overflow-x-auto whitespace-pre-wrap break-all">' +
+          '<summary class="cursor-pointer text-[11px] text-sky-400 hover:underline select-none">Details</summary>' +
+          '<pre class="mt-1 p-2.5 bg-[#0c1322] border border-slate-800 rounded-lg text-[11px] text-slate-200 overflow-x-auto whitespace-pre-wrap break-all">' +
           escapeHtml(JSON.stringify(detailObj, null, 2)) +
           '</pre></details>';
       }
 
-      return '<div class="py-2 px-2 hover:bg-dark-300/30">' +
+      return '<div class="py-2 px-2 hover:bg-slate-900/70">' +
         '<div class="flex flex-wrap items-center gap-1.5">' + parts.join('') +
-        '<span class="text-gray-100 break-all">' + msgHtml + '</span></div>' +
+        '<span class="text-slate-100 break-all">' + msgHtml + '</span></div>' +
         detailsHtml +
       '</div>';
     }).join('');
@@ -312,7 +309,7 @@
 
   async function refreshLogs() {
     updateDownloadLink();
-    const params = new URLSearchParams({
+    var params = new URLSearchParams({
       source: sourceEl.value || 'app',
       limit: limitEl.value || '200',
       level: currentLevel,
@@ -322,54 +319,54 @@
     if (searchQuery) params.set('search', searchQuery);
 
     try {
-      const response = await fetch('/api/admin/logs?' + params.toString(), {
+      var response = await fetch('/api/admin/logs?' + params.toString(), {
         headers: { 'Accept': 'application/json' },
         credentials: 'same-origin'
       });
-      const data = await response.json();
+      var data = await response.json();
 
       if (response.ok && data.success && data.data) {
         fileEl.textContent = data.data.file || '';
         updateStats(data.data.stats);
         renderLogs(data.data.entries, data.data.exists);
       } else {
-        viewerEl.innerHTML = '<p class="text-red-400 p-4">' + escapeHtml(data.error || 'Failed to load logs') + '</p>';
+        viewerEl.innerHTML = '<p class="text-red-400 p-4">' + escapeHtml(data.error || 'Gagal memuat log') + '</p>';
       }
     } catch (error) {
-      viewerEl.innerHTML = '<p class="text-red-400 p-4">Error loading logs: ' + escapeHtml(error.message) + '</p>';
+      viewerEl.innerHTML = '<p class="text-red-400 p-4">Error memuat log: ' + escapeHtml(error.message) + '</p>';
     }
   }
 
-  document.querySelectorAll('.filter-btn').forEach(function(btn) {
-    btn.addEventListener('click', function() {
+  document.querySelectorAll('.filter-btn').forEach(function (btn) {
+    btn.addEventListener('click', function () {
       currentLevel = this.dataset.filter || 'all';
-      document.querySelectorAll('.filter-btn').forEach(function(b) {
+      document.querySelectorAll('.filter-btn').forEach(function (b) {
         if (b.dataset.filter === currentLevel) {
-          b.className = 'filter-btn px-4 py-2 rounded-lg transition-colors bg-neon-600 text-white text-sm';
+          b.className = 'filter-btn btn-primary h-9 px-3.5 rounded-xl text-xs sm:text-sm';
         } else {
-          b.className = 'filter-btn px-4 py-2 rounded-lg transition-colors bg-dark-300 text-gray-300 hover:bg-dark-200 text-sm';
+          b.className = 'filter-btn btn-glass h-9 px-3.5 rounded-xl text-xs sm:text-sm';
         }
       });
       refreshLogs();
     });
   });
 
-  viewerEl.addEventListener('click', function(e) {
-    const chip = e.target.closest('.reqid-chip');
+  viewerEl.addEventListener('click', function (e) {
+    var chip = e.target.closest('.reqid-chip');
     if (!chip) return;
     currentReqId = chip.dataset.reqid || '';
     updateReqIdBar();
     refreshLogs();
   });
 
-  document.getElementById('clear-reqid-btn').addEventListener('click', function() {
+  document.getElementById('clear-reqid-btn').addEventListener('click', function () {
     currentReqId = '';
     updateReqIdBar();
     refreshLogs();
   });
 
   document.getElementById('refresh-logs-btn').addEventListener('click', refreshLogs);
-  sourceEl.addEventListener('change', function() {
+  sourceEl.addEventListener('change', function () {
     currentReqId = '';
     updateReqIdBar();
     refreshLogs();
@@ -377,16 +374,16 @@
   categoryEl.addEventListener('change', refreshLogs);
   limitEl.addEventListener('change', refreshLogs);
 
-  document.getElementById('search-btn').addEventListener('click', function() {
+  document.getElementById('search-btn').addEventListener('click', function () {
     searchQuery = searchEl.value.trim();
     refreshLogs();
   });
-  document.getElementById('clear-search-btn').addEventListener('click', function() {
+  document.getElementById('clear-search-btn').addEventListener('click', function () {
     searchQuery = '';
     searchEl.value = '';
     refreshLogs();
   });
-  searchEl.addEventListener('keydown', function(e) {
+  searchEl.addEventListener('keydown', function (e) {
     if (e.key === 'Enter') {
       searchQuery = searchEl.value.trim();
       refreshLogs();

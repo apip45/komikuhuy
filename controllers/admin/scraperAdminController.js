@@ -1171,19 +1171,22 @@ const ScraperAdminController = {
   <style>
     body {
       margin: 0;
-      padding: 12px;
-      background: #1a1a2e;
-      color: #e0e0e0;
-      font-family: 'Courier New', monospace;
-      font-size: 13px;
-      line-height: 1.5;
+      padding: 14px;
+      background: #070b14;
+      color: #e2e8f0;
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12.5px;
+      line-height: 1.55;
     }
-    .line { margin: 2px 0; }
-    .error { color: #ff6b6b; }
-    .success { color: #51cf66; }
-    .info { color: #4dabf7; }
-    .stderr { color: #ffa94d; }
-    .header { color: #845ef7; font-weight: bold; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #070b14; }
+    ::-webkit-scrollbar-thumb { background: #1e3a5f; border-radius: 9999px; }
+    .line { margin: 2px 0; word-break: break-word; }
+    .error { color: #f87171; }
+    .success { color: #34d399; }
+    .info { color: #4db8ff; }
+    .stderr { color: #fbbf24; }
+    .header { color: #60a5fa; font-weight: 600; }
   </style>
 </head>
 <body>`;
@@ -1217,7 +1220,7 @@ const ScraperAdminController = {
 
       res.type('html').send(html);
     } catch (error) {
-      res.status(500).send('<html><body style="background:#1a1a2e;color:#ff6b6b;padding:20px;">Error: ' + escapeHtml(error.message) + '</body></html>');
+      res.status(500).send('<html><body style="background:#070b14;color:#f87171;padding:20px;font-family:monospace;">Error: ' + escapeHtml(error.message) + '</body></html>');
     }
   },
 

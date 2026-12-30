@@ -1,7 +1,6 @@
-<%# Admin Scraper Control Page %>
+<%# Admin Scraper Control Page (Cobalt Glass Editorial) %>
 
-<% 
-  // Determine current status from server-side data
+<%
   var isFullRunning = status && status.full && status.full.status === 'running';
   var isLatestRunning = status && status.latest && status.latest.status === 'running';
   var isRunning = Boolean((status && status.running) || isFullRunning || isLatestRunning);
@@ -37,920 +36,779 @@
   var pxSummary = pxCfg.summary || { total: pxList.length, enabledCount: pxList.length, healthyCount: 0, blockedCount: 0, deadCount: 0, untestedCount: pxList.length };
   var pxHasWsUrl = Boolean(pxCfg.hasWebshareDownloadUrl);
   var pxMaskedWsUrl = pxCfg.maskedWebshareDownloadUrl || '';
+  var safeDbStats = (typeof dbStats !== 'undefined' && dbStats) ? dbStats : { comics: 0, chapters: 0, images: 0 };
 %>
 
-<!-- Header -->
-<div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
-  <div>
-    <h2 class="text-2xl font-bold text-white">Scraper Control</h2>
-    <p class="text-gray-400 text-sm mt-1">Run and monitor web scrapers</p>
-  </div>
-  <% if (isRunning) { %>
-  <div class="px-4 py-2 bg-dark-300 rounded-lg">
-    <span class="text-gray-400 text-sm">Status: </span>
-    <span class="text-green-400 font-medium"><%= runningType %> Scraper Running</span>
-  </div>
-  <% } %>
-</div>
+<div class="space-y-6">
+  <!-- Header -->
+  <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+    <div>
+      <h2 class="font-display text-2xl sm:text-3xl font-extrabold text-primary">Scraper Control</h2>
+      <p class="text-secondary text-sm mt-1">Jalankan, pantau, dan jadwalkan scraper multi-sumber dengan opsi proxy Webshare.</p>
+    </div>
 
-<!-- Success/Error Messages from Query Params -->
-<% if (typeof query !== 'undefined') { %>
-  <% if (query.success) { %>
-  <div class="mb-4 p-4 bg-green-900/50 border border-green-500 rounded-lg text-green-400">
-    <% if (query.success === 'full_started') { %>
-      Full scraper started successfully!
-    <% } else if (query.success === 'latest_started') { %>
-      Latest scraper started successfully!
-    <% } else if (query.success === 'single_started') { %>
-      Single comic scraper started successfully!
-    <% } else if (query.success === 'stopped') { %>
-      Scraper stopped successfully!
-    <% } else if (query.success === 'schedule_updated') { %>
-      Periodic scraper schedule updated!
-    <% } else if (query.success === 'schedule_run_started') { %>
-      Periodic scraper started!
-    <% } else { %>
-      Operation completed successfully!
-    <% } %>
+    <div class="flex items-center gap-2.5">
+      <span class="glass-pill inline-flex items-center gap-2 px-3.5 py-1.5 text-xs font-semibold <%= isRunning ? 'text-emerald-600 dark:text-emerald-400' : 'text-secondary' %>">
+        <span class="w-2 h-2 rounded-full <%= isRunning ? 'bg-emerald-500 pulse-dot' : 'bg-slate-400' %>"></span>
+        <span><%= isRunning ? (runningType + ' Scraper Running') : 'Idle' %></span>
+      </span>
+      <a href="/admin/scraper" class="btn-glass h-9 px-3 rounded-xl text-xs font-medium">Refresh</a>
+    </div>
   </div>
-  <% } %>
-  <% if (query.error) { %>
-  <div class="mb-4 p-4 bg-red-900/50 border border-red-500 rounded-lg text-red-400">
-    <% if (query.error === 'already_running') { %>
-      A scraper is already running!
-    <% } else if (query.error === 'no_scraper_running') { %>
-      No scraper is currently running.
-    <% } else if (query.error === 'invalid_param') { %>
-      Invalid comic parameter. Please provide a valid comic URL parameter.
-    <% } else if (query.error === 'start_failed') { %>
-      Failed to start scraper. Please try again.
-    <% } else { %>
-      <%= query.error %>
-    <% } %>
-  </div>
-  <% } %>
-<% } %>
 
-<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-  
-  <!-- Scraper Controls -->
-  <div class="lg:col-span-1 space-y-6">
-    
-    <!-- Status Card -->
-    <div class="card p-6">
-      <h3 class="text-lg font-semibold text-white mb-4">Scraper Status</h3>
-      
-      <div class="flex items-center gap-3 p-4 bg-dark-300 rounded-lg mb-4">
-        <div class="w-3 h-3 rounded-full <%= isRunning ? 'bg-green-400 animate-pulse' : 'bg-gray-500' %>"></div>
-        <div class="flex-1">
-          <p class="text-white font-medium"><%= isRunning ? 'Running' : 'Idle' %></p>
-          <p class="text-sm text-gray-400">
-            <% if (isRunning) { %>
-              <%= runningType %> scraper is running...
-            <% } else { %>
-              No scraper running
-            <% } %>
-          </p>
-        </div>
+  <!-- Query Param Flash Messages -->
+  <% if (typeof query !== 'undefined' && query) { %>
+    <% if (query.success) { %>
+      <div class="rounded-2xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 text-sm font-medium text-emerald-700 dark:text-emerald-300" role="status">
+        <% if (query.success === 'full_started') { %>
+          Full scraper berhasil dimulai!
+        <% } else if (query.success === 'latest_started') { %>
+          Latest scraper berhasil dimulai!
+        <% } else if (query.success === 'single_started') { %>
+          Single comic scraper berhasil dimulai!
+        <% } else if (query.success === 'stopped') { %>
+          Scraper berhasil dihentikan!
+        <% } else if (query.success === 'schedule_updated') { %>
+          Jadwal periodic scraper berhasil diperbarui!
+        <% } else if (query.success === 'schedule_run_started') { %>
+          Periodic scraper berhasil dimulai!
+        <% } else { %>
+          Operasi berhasil diselesaikan!
+        <% } %>
       </div>
-      
-      <!-- Source Selector -->
-      <div class="mb-4">
-        <label for="scraper-source-select" class="block text-sm text-gray-400 mb-1">Scraper Source</label>
-        <select
-          id="scraper-source-select"
-          <%= isRunning ? 'disabled' : '' %>
-          class="w-full px-3 py-2 bg-dark-400 border border-dark-300 rounded-lg text-white focus:outline-none focus:border-neon-500 disabled:opacity-50"
-        >
-          <option value="komiku">Komiku.org</option>
-          <option value="shinigami">Shinigami</option>
-        </select>
+    <% } %>
+    <% if (query.error) { %>
+      <div class="rounded-2xl border border-red-500/35 bg-red-500/10 px-4 py-3 text-sm font-medium text-red-700 dark:text-red-300" role="alert">
+        <% if (query.error === 'already_running') { %>
+          Scraper lain sedang berjalan!
+        <% } else if (query.error === 'no_scraper_running') { %>
+          Tidak ada scraper yang sedang berjalan.
+        <% } else if (query.error === 'invalid_param') { %>
+          Parameter komik tidak valid. Masukkan slug, UUID, atau judul yang benar.
+        <% } else if (query.error === 'start_failed') { %>
+          Gagal memulai scraper. Silakan coba lagi.
+        <% } else { %>
+          <%= query.error %>
+        <% } %>
       </div>
+    <% } %>
+  <% } %>
 
-      <!-- Full Scraper Multi-Branch Settings -->
-      <div class="mb-4 p-3 bg-dark-300/70 border border-dark-100 rounded-lg space-y-2.5">
+  <!-- ============================================================
+       BLOCK 1: Controls, Progress & Live Output Console
+       ============================================================ -->
+  <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+    <!-- Left Column: Controls & Progress -->
+    <div class="lg:col-span-4 space-y-5">
+
+      <!-- Status & Execution Card -->
+      <div class="surface-card rounded-2xl p-5 space-y-4">
         <div class="flex items-center justify-between">
-          <span class="text-xs font-semibold text-gray-200 uppercase tracking-wide">Opsi Full Scraper (Queue)</span>
-          <a href="#proxy-settings-panel" id="full-proxy-summary" class="text-[11px] px-2 py-0.5 rounded-full border <%= pxEnabled && pxMode !== 'off' ? 'bg-emerald-900/40 text-emerald-300 border-emerald-500/40' : 'bg-dark-400 text-gray-400 border-dark-100' %>">
+          <h3 class="font-display text-base font-bold text-primary">Kontrol Eksekusi</h3>
+          <a href="#proxy-settings-panel" id="full-proxy-summary" class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full border <%= pxEnabled && pxMode !== 'off' ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35' : 'bg-subtle text-secondary border-subtle' %>">
             <%= pxEnabled && pxMode !== 'off' ? ('Proxy: ON (' + pxMode + ' • ' + pxSummary.enabledCount + ')') : 'Proxy: OFF (Direct)' %>
           </a>
         </div>
-        <div class="grid grid-cols-3 gap-2">
-          <div>
-            <label for="full-branches-input" class="block text-[11px] text-gray-400 mb-1">Cabang (1–<%= maxBranches %>)</label>
-            <input
-              type="number"
-              id="full-branches-input"
-              min="1"
-              max="<%= maxBranches %>"
-              value="<%= defaultBranches %>"
-              <%= isRunning ? 'disabled' : '' %>
-              class="w-full px-2 py-1.5 bg-dark-400 border border-dark-200 rounded text-white text-sm focus:outline-none focus:border-neon-500 disabled:opacity-50"
-            >
-          </div>
-          <div>
-            <label for="full-start-page" class="block text-[11px] text-gray-400 mb-1">Start Page</label>
-            <input
-              type="number"
-              id="full-start-page"
-              min="0"
-              placeholder="Auto"
-              <%= isRunning ? 'disabled' : '' %>
-              class="w-full px-2 py-1.5 bg-dark-400 border border-dark-200 rounded text-white text-sm focus:outline-none focus:border-neon-500 disabled:opacity-50"
-            >
-          </div>
-          <div>
-            <label for="full-end-page" class="block text-[11px] text-gray-400 mb-1">End Page</label>
-            <input
-              type="number"
-              id="full-end-page"
-              min="0"
-              placeholder="Semua"
-              <%= isRunning ? 'disabled' : '' %>
-              class="w-full px-2 py-1.5 bg-dark-400 border border-dark-200 rounded text-white text-sm focus:outline-none focus:border-neon-500 disabled:opacity-50"
-            >
+
+        <div class="surface-elevated rounded-xl p-3.5 flex items-center gap-3">
+          <span class="w-2.5 h-2.5 rounded-full flex-shrink-0 <%= isRunning ? 'bg-emerald-500 pulse-dot' : 'bg-slate-400' %>"></span>
+          <div class="min-w-0">
+            <p class="text-sm font-semibold text-primary"><%= isRunning ? 'Running' : 'Idle' %></p>
+            <p class="text-xs text-muted truncate">
+              <%= isRunning ? (runningType + ' scraper sedang berjalan...') : 'Tidak ada job aktif' %>
+            </p>
           </div>
         </div>
-        <p class="text-[11px] text-gray-500 leading-snug">
-          Default: <span class="text-gray-300"><%= defaultBranches %></span> cabang, maksimal <span class="text-gray-300"><%= maxBranches %></span> cabang (acuan <code>SCRAPER_MAX_BRANCHES</code> di <code>.env</code>). Antrian page dibagi dinamis (<code>queue</code>).
-        </p>
-      </div>
 
-      <!-- Action Buttons with Forms -->
-      <div class="space-y-3">
-        <form action="/api/admin/scraper/full" method="POST">
-          <!-- Hidden fields to enable resume and forward multi-branch options -->
-          <input type="hidden" name="source" class="scraper-source-input" value="komiku">
-          <input type="hidden" name="resume" value="true">
-          <input type="hidden" name="branches" class="full-branches-hidden" value="<%= defaultBranches %>">
-          <input type="hidden" name="startPage" class="full-start-page-hidden" value="">
-          <input type="hidden" name="endPage" class="full-end-page-hidden" value="">
-          <button 
-            type="submit" 
+        <!-- Source Selector -->
+        <div>
+          <label for="scraper-source-select" class="block text-xs font-medium text-secondary mb-1.5">Sumber Scraper</label>
+          <select
+            id="scraper-source-select"
             <%= isRunning ? 'disabled' : '' %>
-            class="w-full px-4 py-3 bg-neon-600 hover:bg-neon-700 disabled:bg-gray-600 disabled:cursor-not-allowed text-white rounded-lg transition-colors flex items-center justify-center gap-2"
+            class="input-field w-full h-10 px-3 rounded-xl text-sm disabled:opacity-50"
           >
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
-            </svg>
-            <span>Run Full Scraper (Resume)</span>
-          </button>
-        </form>
+            <option value="komiku">Komiku.org</option>
+            <option value="shinigami">Shinigami</option>
+          </select>
+        </div>
 
-        <form id="retry-failed-form" action="/api/admin/scraper/full" method="POST" class="hidden">
-          <input type="hidden" name="source" class="scraper-source-input" value="komiku">
-          <input type="hidden" name="retryFailed" value="true">
-          <input type="hidden" name="resume" value="false">
-          <input type="hidden" name="branches" class="full-branches-hidden" value="<%= defaultBranches %>">
-          <button
-            type="submit"
-            <%= isRunning ? 'disabled' : '' %>
-            class="w-full px-4 py-2 bg-amber-600 hover:bg-amber-700 disabled:bg-gray-600 disabled:cursor-not-allowed text-white rounded-lg transition-colors flex items-center justify-center gap-2 text-sm"
-          >
-            <span id="retry-failed-label">Retry Failed Items</span>
-          </button>
-        </form>
-        
-        <form action="/api/admin/scraper/full" method="POST">
-          <input type="hidden" name="source" class="scraper-source-input" value="komiku">
-          <input type="hidden" name="reset" value="true">
-          <input type="hidden" name="branches" class="full-branches-hidden" value="<%= defaultBranches %>">
-          <input type="hidden" name="startPage" class="full-start-page-hidden" value="">
-          <input type="hidden" name="endPage" class="full-end-page-hidden" value="">
-          <button 
-            type="submit" 
-            <%= isRunning ? 'disabled' : '' %>
-            class="w-full px-4 py-2 bg-yellow-600 hover:bg-yellow-700 disabled:bg-gray-600 disabled:cursor-not-allowed text-white rounded-lg transition-colors flex items-center justify-center gap-2 text-sm"
-          >
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
-            </svg>
-            <span>Restart from Page 1</span>
-          </button>
-        </form>
-        
-        <form action="/api/admin/scraper/latest" method="POST">
-          <input type="hidden" name="source" class="scraper-source-input" value="komiku">
-          <button 
-            type="submit" 
-            <%= isRunning ? 'disabled' : '' %>
-            class="w-full px-4 py-3 bg-green-600 hover:bg-green-700 disabled:bg-gray-600 disabled:cursor-not-allowed text-white rounded-lg transition-colors flex items-center justify-center gap-2"
-          >
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/>
-            </svg>
-            <span>Run Latest Only</span>
-          </button>
-        </form>
-        
-        <form action="/admin/scraper/fix-chapters" method="POST">
-          <input type="hidden" name="source" class="scraper-source-input" value="komiku">
-          <button 
-            type="submit" 
-            <%= isRunning ? 'disabled' : '' %>
-            class="w-full px-4 py-3 bg-orange-600 hover:bg-orange-700 disabled:bg-gray-600 disabled:cursor-not-allowed text-white rounded-lg transition-colors flex items-center justify-center gap-2"
-          >
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"/>
-            </svg>
-            <span>Fix Missing Chapters</span>
-          </button>
-        </form>
-        
+        <!-- Multi-Branch Queue Options -->
+        <div class="surface-elevated rounded-xl p-3.5 space-y-2.5">
+          <span class="block text-xs font-semibold text-primary">Opsi Full Scraper (Queue)</span>
+          <div class="grid grid-cols-3 gap-2">
+            <div>
+              <label for="full-branches-input" class="block text-[11px] text-muted mb-1">Cabang (1–<%= maxBranches %>)</label>
+              <input
+                type="number"
+                id="full-branches-input"
+                min="1"
+                max="<%= maxBranches %>"
+                value="<%= defaultBranches %>"
+                <%= isRunning ? 'disabled' : '' %>
+                class="input-field w-full h-9 px-2 rounded-lg text-sm tabular-nums disabled:opacity-50"
+              >
+            </div>
+            <div>
+              <label for="full-start-page" class="block text-[11px] text-muted mb-1">Start Page</label>
+              <input
+                type="number"
+                id="full-start-page"
+                min="0"
+                placeholder="Auto"
+                <%= isRunning ? 'disabled' : '' %>
+                class="input-field w-full h-9 px-2 rounded-lg text-sm tabular-nums disabled:opacity-50"
+              >
+            </div>
+            <div>
+              <label for="full-end-page" class="block text-[11px] text-muted mb-1">End Page</label>
+              <input
+                type="number"
+                id="full-end-page"
+                min="0"
+                placeholder="Semua"
+                <%= isRunning ? 'disabled' : '' %>
+                class="input-field w-full h-9 px-2 rounded-lg text-sm tabular-nums disabled:opacity-50"
+              >
+            </div>
+          </div>
+          <p class="text-[11px] text-muted leading-snug">
+            Default <span class="text-primary font-medium"><%= defaultBranches %></span> cabang, maks <span class="text-primary font-medium"><%= maxBranches %></span> (<code class="font-mono">SCRAPER_MAX_BRANCHES</code>). Antrian page dibagi dinamis.
+          </p>
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="space-y-2.5">
+          <form action="/api/admin/scraper/full" method="POST">
+            <input type="hidden" name="source" class="scraper-source-input" value="komiku">
+            <input type="hidden" name="resume" value="true">
+            <input type="hidden" name="branches" class="full-branches-hidden" value="<%= defaultBranches %>">
+            <input type="hidden" name="startPage" class="full-start-page-hidden" value="">
+            <input type="hidden" name="endPage" class="full-end-page-hidden" value="">
+            <button
+              type="submit"
+              <%= isRunning ? 'disabled' : '' %>
+              class="btn-primary w-full h-10 rounded-xl text-sm"
+            >
+              <span>Run Full Scraper (Resume)</span>
+            </button>
+          </form>
+
+          <form id="retry-failed-form" action="/api/admin/scraper/full" method="POST" class="hidden">
+            <input type="hidden" name="source" class="scraper-source-input" value="komiku">
+            <input type="hidden" name="retryFailed" value="true">
+            <input type="hidden" name="resume" value="false">
+            <input type="hidden" name="branches" class="full-branches-hidden" value="<%= defaultBranches %>">
+            <button
+              type="submit"
+              <%= isRunning ? 'disabled' : '' %>
+              class="w-full h-9 rounded-xl text-xs font-semibold border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 disabled:opacity-50 transition-colors"
+            >
+              <span id="retry-failed-label">Retry Failed Items</span>
+            </button>
+          </form>
+
+          <div class="grid grid-cols-2 gap-2">
+            <form action="/api/admin/scraper/latest" method="POST">
+              <input type="hidden" name="source" class="scraper-source-input" value="komiku">
+              <button
+                type="submit"
+                <%= isRunning ? 'disabled' : '' %>
+                class="w-full h-9 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white transition-colors"
+              >
+                Run Latest
+              </button>
+            </form>
+
+            <form action="/api/admin/scraper/full" method="POST">
+              <input type="hidden" name="source" class="scraper-source-input" value="komiku">
+              <input type="hidden" name="reset" value="true">
+              <input type="hidden" name="branches" class="full-branches-hidden" value="<%= defaultBranches %>">
+              <input type="hidden" name="startPage" class="full-start-page-hidden" value="">
+              <input type="hidden" name="endPage" class="full-end-page-hidden" value="">
+              <button
+                type="submit"
+                <%= isRunning ? 'disabled' : '' %>
+                class="btn-glass w-full h-9 rounded-xl text-xs font-semibold text-amber-600 dark:text-amber-400 disabled:opacity-50"
+              >
+                Restart Page 1
+              </button>
+            </form>
+          </div>
+
+          <form action="/admin/scraper/fix-chapters" method="POST">
+            <input type="hidden" name="source" class="scraper-source-input" value="komiku">
+            <button
+              type="submit"
+              <%= isRunning ? 'disabled' : '' %>
+              class="btn-glass w-full h-9 rounded-xl text-xs font-semibold disabled:opacity-50"
+            >
+              Fix Missing Chapters
+            </button>
+          </form>
+
+          <form action="/api/admin/scraper/stop" method="POST">
+            <button
+              type="submit"
+              <%= !isRunning ? 'disabled' : '' %>
+              class="w-full h-10 rounded-xl text-sm font-semibold border border-red-500/40 bg-red-500/15 hover:bg-red-500/25 text-red-600 dark:text-red-400 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            >
+              Stop Scraper
+            </button>
+          </form>
+        </div>
+
         <!-- Single Comic Scraper -->
-        <div class="border-t border-dark-300 pt-3 mt-3">
-          <h4 class="text-sm font-medium text-white mb-2">Scrape Specific Comic</h4>
+        <div class="border-t border-subtle pt-4 space-y-2">
+          <h4 class="text-xs font-semibold text-primary">Scrape Komik Tertentu</h4>
           <form id="single-scraper-form" action="/api/admin/scraper/single" method="POST" class="space-y-2">
             <input type="hidden" name="source" class="scraper-source-input" value="komiku">
-            <input 
-              type="text" 
-              name="comicParam" 
+            <input
+              type="text"
+              name="comicParam"
               id="comicParam"
-              placeholder="e.g., one-piece or UUID / title"
+              placeholder="contoh: one-piece atau UUID / judul"
               <%= isRunning ? 'disabled' : '' %>
-              class="w-full px-3 py-2 bg-dark-400 border border-dark-300 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-neon-500 disabled:opacity-50"
+              class="input-field w-full h-9 px-3 rounded-xl text-xs disabled:opacity-50"
               required
-            />
-            <button 
-              type="submit" 
-              <%= isRunning ? 'disabled' : '' %>
-              class="w-full px-4 py-2 bg-purple-600 hover:bg-purple-700 disabled:bg-gray-600 disabled:cursor-not-allowed text-white rounded-lg transition-colors flex items-center justify-center gap-2"
             >
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M9 19l3 3m0 0l3-3m-3 3V10"/>
-              </svg>
-              <span>Scrape Single Comic</span>
+            <button
+              type="submit"
+              <%= isRunning ? 'disabled' : '' %>
+              class="btn-glass w-full h-9 rounded-xl text-xs font-semibold text-accent disabled:opacity-50"
+            >
+              Scrape Single Comic
             </button>
-            <p id="single-scraper-hint" class="text-xs text-gray-500 mt-1">
-              Enter the comic parameter from Komiku URL (e.g., "one-piece" from komiku.org/manga/one-piece/)
+            <p id="single-scraper-hint" class="text-[11px] text-muted leading-snug">
+              Masukkan parameter komik dari URL Komiku (contoh: "one-piece").
             </p>
           </form>
         </div>
-        
-        <form action="/api/admin/scraper/stop" method="POST">
-          <button 
-            type="submit" 
-            <%= !isRunning ? 'disabled' : '' %>
-            class="w-full px-4 py-3 bg-red-600 hover:bg-red-700 disabled:bg-gray-600 disabled:cursor-not-allowed text-white rounded-lg transition-colors flex items-center justify-center gap-2"
+      </div>
+
+      <!-- Full Scraper Progress Card -->
+      <div class="surface-card rounded-2xl p-5 space-y-4">
+        <h3 class="font-display text-base font-bold text-primary">Progress Full Scraper</h3>
+
+        <div id="progress-info" class="space-y-2.5 text-xs sm:text-sm">
+          <div class="flex justify-between gap-2">
+            <span class="text-secondary">Last Page</span>
+            <span id="progress-page" class="font-mono font-semibold text-primary tabular-nums">Loading...</span>
+          </div>
+          <div class="flex justify-between gap-2">
+            <span class="text-secondary">Status</span>
+            <span id="progress-status" class="text-secondary font-medium">Loading...</span>
+          </div>
+          <div class="flex justify-between gap-2">
+            <span class="text-secondary">Last Updated</span>
+            <span id="progress-time" class="font-mono text-xs text-muted tabular-nums">Loading...</span>
+          </div>
+          <div id="progress-halt-banner" class="hidden p-3 rounded-xl border border-amber-500/35 bg-amber-500/10 text-xs text-amber-800 dark:text-amber-200 space-y-1"></div>
+          <div id="progress-branches-list" class="space-y-1 pt-1"></div>
+        </div>
+
+        <form action="/admin/scraper/reset-progress" method="POST">
+          <input type="hidden" name="source" class="scraper-source-input" value="komiku">
+          <button
+            type="submit"
+            onclick="return confirm('Reset progress? Run berikutnya akan mulai dari page 1.')"
+            class="btn-glass w-full h-9 rounded-xl text-xs font-medium"
           >
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 10a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1v-4z"/>
-            </svg>
-            <span>Stop Scraper</span>
+            Reset Progress
           </button>
         </form>
-        
-        <p class="text-center text-gray-400 text-sm mt-2">
-          <a href="/admin/scraper" class="text-neon-400 hover:underline">↻ Refresh Status</a>
-        </p>
+      </div>
+
+      <!-- Database Stats Card -->
+      <div class="surface-card rounded-2xl p-5 space-y-3">
+        <h3 class="font-display text-base font-bold text-primary">Statistik Database</h3>
+        <dl class="space-y-2 text-sm">
+          <div class="flex justify-between">
+            <dt class="text-secondary">Total Komik</dt>
+            <dd class="font-mono font-semibold text-primary tabular-nums"><%= (safeDbStats.comics || 0).toLocaleString('id-ID') %></dd>
+          </div>
+          <div class="flex justify-between">
+            <dt class="text-secondary">Total Chapter</dt>
+            <dd class="font-mono font-semibold text-primary tabular-nums"><%= (safeDbStats.chapters || 0).toLocaleString('id-ID') %></dd>
+          </div>
+          <div class="flex justify-between">
+            <dt class="text-secondary">Total Gambar</dt>
+            <dd class="font-mono font-semibold text-primary tabular-nums"><%= (safeDbStats.images || 0).toLocaleString('id-ID') %></dd>
+          </div>
+          <div class="flex justify-between pt-2 border-t border-subtle text-xs">
+            <dt class="text-muted">Sumber</dt>
+            <dd class="text-accent font-medium">Komiku.org, Shinigami</dd>
+          </div>
+        </dl>
       </div>
     </div>
-    
-    <!-- Progress Info -->
-    <div class="card p-6">
-      <h3 class="text-lg font-semibold text-white mb-4">Full Scraper Progress</h3>
-      
-      <div id="progress-info" class="space-y-3 text-sm">
-        <div class="flex justify-between">
-          <span class="text-gray-400">Last Page</span>
-          <span id="progress-page" class="text-white font-medium">Loading...</span>
+
+    <!-- Right Column: Output Console -->
+    <div class="lg:col-span-8">
+      <div class="surface-card rounded-2xl overflow-hidden flex flex-col">
+        <div class="px-4 sm:px-5 py-3.5 bg-subtle/60 border-b border-subtle flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5">
+            <span class="w-2.5 h-2.5 rounded-full <%= isRunning ? 'bg-emerald-500 pulse-dot' : 'bg-[var(--accent)]' %>"></span>
+            <h3 class="font-display text-sm sm:text-base font-bold text-primary">Output Console</h3>
+            <span id="output-counter" class="text-xs font-mono text-muted tabular-nums">(0 lines)</span>
+          </div>
+
+          <div class="flex items-center gap-3 text-xs">
+            <label class="inline-flex items-center gap-1.5 text-secondary cursor-pointer select-none">
+              <input type="checkbox" id="auto-scroll" checked class="w-3.5 h-3.5 rounded accent-[var(--accent)]">
+              <span>Auto-scroll</span>
+            </label>
+            <a href="/admin/scraper/console" target="_blank" rel="noopener noreferrer" class="text-accent font-medium hover:opacity-80 transition-opacity">
+              Tab Baru &nearr;
+            </a>
+          </div>
         </div>
-        <div class="flex justify-between">
-          <span class="text-gray-400">Status</span>
-          <span id="progress-status" class="text-gray-300">Loading...</span>
+
+        <iframe
+          id="output-console"
+          src="/admin/scraper/console"
+          title="Scraper output console"
+          class="w-full bg-[#070b14] border-0"
+          style="min-height: 540px; max-height: 760px; height: 640px;"
+        ></iframe>
+
+        <div class="px-4 sm:px-5 py-2.5 bg-subtle/60 border-t border-subtle flex items-center justify-between text-xs">
+          <a href="/admin/scraper" class="text-accent font-medium hover:opacity-80 transition-opacity">&#8635; Refresh Page</a>
+          <div id="polling-indicator" class="flex items-center gap-2 text-muted">
+            <span class="w-2 h-2 rounded-full <%= isRunning ? 'bg-emerald-500 pulse-dot' : 'bg-slate-400' %>"></span>
+            <span><%= isRunning ? 'Auto-refreshing (2s)' : 'Idle' %></span>
+          </div>
         </div>
-        <div class="flex justify-between">
-          <span class="text-gray-400">Last Updated</span>
-          <span id="progress-time" class="text-gray-300">Loading...</span>
-        </div>
-        <div id="progress-halt-banner" class="hidden p-3 bg-amber-900/40 border border-amber-500/40 rounded-lg text-xs text-amber-200 space-y-1"></div>
-        <div id="progress-branches-list" class="space-y-1 pt-1"></div>
       </div>
-      
-      <form action="/admin/scraper/reset-progress" method="POST" class="mt-4">
-        <input type="hidden" name="source" class="scraper-source-input" value="komiku">
-        <button 
-          type="submit"
-          onclick="return confirm('Reset progress? Next run will start from page 1.')"
-          class="w-full px-3 py-2 bg-dark-300 hover:bg-dark-200 text-gray-300 rounded-lg transition-colors text-sm"
-        >
-          Reset Progress
+    </div>
+  </div>
+
+  <!-- ============================================================
+       BLOCK 2: Proxy Pool Settings (Webshare Free)
+       ============================================================ -->
+  <section id="proxy-settings-panel" class="surface-card rounded-2xl p-5 sm:p-6 space-y-5">
+    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-subtle">
+      <div class="space-y-1">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <h3 class="font-display text-lg sm:text-xl font-bold text-primary">Pengaturan Proxy Scraper (Webshare Free)</h3>
+          <span
+            id="proxy-health-badge"
+            class="px-2.5 py-0.5 text-xs font-semibold rounded-full border <%= pxEnabled && pxMode !== 'off' ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35' : 'bg-subtle text-secondary border-subtle' %>"
+          >
+            <%= pxEnabled && pxMode !== 'off' ? ('ON • ' + pxSummary.healthyCount + '/' + pxSummary.total + ' OK') : 'OFF (Direct)' %>
+          </span>
+        </div>
+        <p class="text-sm text-secondary">
+          Default nonaktif (Direct IP server). Aktifkan jika ingin membagi cabang Full Scraper ke IP proxy berbeda.
+        </p>
+      </div>
+
+      <div class="flex flex-wrap gap-2">
+        <button type="button" id="proxy-test-btn" class="btn-primary h-9 px-4 rounded-xl text-xs font-semibold">
+          Test Semua Proxy
         </button>
-      </form>
-    </div>
-    
-    <!-- Quick Stats -->
-    <div class="card p-6">
-      <h3 class="text-lg font-semibold text-white mb-4">Database Stats</h3>
-      
-      <div class="space-y-3">
-        <div class="flex justify-between items-center">
-          <span class="text-gray-400">Total Comics</span>
-          <span class="text-white font-medium"><%= dbStats.comics.toLocaleString() %></span>
-        </div>
-        <div class="flex justify-between items-center">
-          <span class="text-gray-400">Total Chapters</span>
-          <span class="text-white font-medium"><%= dbStats.chapters.toLocaleString() %></span>
-        </div>
-        <div class="flex justify-between items-center">
-          <span class="text-gray-400">Total Images</span>
-          <span class="text-white font-medium"><%= dbStats.images.toLocaleString() %></span>
-        </div>
+        <button type="button" id="proxy-remove-dead-btn" class="btn-glass h-9 px-4 rounded-xl text-xs font-semibold hover:text-red-500 dark:hover:text-red-400 hover:border-red-500/40">
+          Hapus Proxy Mati
+        </button>
       </div>
     </div>
-    
-    <!-- Scraper Info -->
-    <div class="card p-6">
-      <h3 class="text-lg font-semibold text-white mb-4">Scraper Info</h3>
-      
-      <div class="space-y-3 text-sm">
-        <div class="flex justify-between">
-          <span class="text-gray-400">Sources</span>
-          <span class="text-neon-400">Komiku.org, Shinigami</span>
-        </div>
-        <div class="flex justify-between">
-          <span class="text-gray-400">Full Scraper</span>
-          <span class="text-gray-300">All comics</span>
-        </div>
-        <div class="flex justify-between">
-          <span class="text-gray-400">Latest Scraper</span>
-          <span class="text-gray-300">Recent updates</span>
-        </div>
-      </div>
-    </div>
-    
-  </div>
-  
-  <!-- Output Console -->
-  <div class="lg:col-span-2">
-    <div class="card h-full flex flex-col">
-      <div class="p-4 bg-dark-300 border-b border-dark-100 flex items-center justify-between">
-        <div class="flex items-center gap-3">
-          <svg class="w-5 h-5 text-neon-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
-          </svg>
-          <h3 class="text-lg font-semibold text-white">Output Console</h3>
-          <span id="output-counter" class="text-xs text-gray-500 font-mono">(0 lines)</span>
-        </div>
-        
-        <div class="flex items-center gap-3">
-          <label class="flex items-center gap-2 text-sm text-gray-400">
-            <input type="checkbox" id="auto-scroll" checked class="w-4 h-4 rounded bg-dark-400 border-dark-100">
-            Auto-scroll
+
+    <!-- Step-by-step Accordion -->
+    <details <%= pxList.length === 0 ? 'open' : '' %> class="surface-elevated rounded-xl p-4 text-sm">
+      <summary class="cursor-pointer font-semibold text-accent select-none">
+        Panduan Step-by-Step: Mendapatkan Proxy Gratis Webshare Free
+      </summary>
+      <ol class="mt-3 space-y-1.5 list-decimal list-inside text-xs text-secondary leading-relaxed">
+        <li><strong>Daftar akun gratis:</strong> Buka <a href="https://www.webshare.io/" target="_blank" rel="noopener noreferrer" class="text-accent hover:underline">webshare.io</a> &rarr; <em>Sign Up</em> (gratis <strong>10 proxy</strong>, kuota <strong>1 GB/bulan</strong>, tanpa kartu kredit) &rarr; verifikasi email &amp; login.</li>
+        <li><strong>Buka daftar proxy:</strong> Masuk ke menu <strong>Proxy &rarr; Proxy List</strong>.</li>
+        <li><strong>Masukkan ke AF-Komik:</strong> Copy-paste baris <code class="font-mono">IP:Port:Username:Password</code> ke kolom <strong>Daftar Proxy</strong>, atau salin <strong>Proxy List Download URL</strong> lalu klik <strong>Sync dari Webshare</strong>.</li>
+        <li><strong>Uji &amp; aktifkan:</strong> Klik <strong>Simpan Pengaturan Proxy</strong>, lalu <strong>Test Semua Proxy</strong>. Jika status <code class="font-mono">OK</code>, centang <strong>Aktifkan Proxy</strong>.</li>
+        <li><strong>Aman kuota:</strong> Scraper hanya mengambil teks HTML/JSON (bukan gambar). Saat semua proxy habis/diblokir, scraper berhenti aman dan checkpoint tersimpan untuk di-<strong>Resume</strong>.</li>
+      </ol>
+    </details>
+
+    <div id="proxy-feedback" class="hidden p-3 rounded-xl text-sm border"></div>
+
+    <form id="proxy-config-form" class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <!-- Left Column -->
+      <div class="lg:col-span-6 space-y-4">
+        <div class="surface-elevated rounded-xl p-3.5">
+          <label class="inline-flex items-center gap-2.5 text-sm font-semibold text-primary cursor-pointer">
+            <input type="checkbox" id="proxy-enabled" class="w-4 h-4 rounded accent-[var(--accent)]" <%= pxEnabled ? 'checked' : '' %>>
+            <span>Aktifkan Proxy untuk Full Scraper</span>
           </label>
-          <a 
-            href="/admin/scraper/console"
-            target="_blank"
-            class="text-sm text-gray-400 hover:text-white transition-colors"
+          <p class="text-xs text-muted mt-1">Default: OFF (Direct IP server). Aktifkan setelah daftar proxy terisi dan lolos uji.</p>
+        </div>
+
+        <div>
+          <label for="proxy-assignment-mode" class="block text-xs font-medium text-secondary mb-1.5">Mode Pembagian Proxy</label>
+          <select id="proxy-assignment-mode" class="input-field w-full h-10 px-3 rounded-xl text-sm">
+            <option value="off" <%= pxMode === 'off' ? 'selected' : '' %>>OFF &mdash; Direct (Tanpa Proxy)</option>
+            <option value="per_branch" <%= pxMode === 'per_branch' ? 'selected' : '' %>>1 Cabang = 1 Proxy Unik (per_branch)</option>
+            <option value="shared_group" <%= pxMode === 'shared_group' ? 'selected' : '' %>>Beberapa Cabang = 1 Proxy (shared_group)</option>
+            <option value="single_shared" <%= pxMode === 'single_shared' ? 'selected' : '' %>>Semua Cabang = 1 Proxy Utama (single_shared)</option>
+            <option value="rotate" <%= pxMode === 'rotate' ? 'selected' : '' %>>Rotasi Pool Bergantian (rotate)</option>
+          </select>
+          <p id="proxy-mode-help" class="text-xs text-muted mt-1">Pilih bagaimana proxy dibagi ke cabang Full Scraper.</p>
+        </div>
+
+        <div id="proxy-branches-per-proxy-wrap" class="<%= pxMode === 'shared_group' ? '' : 'hidden' %>">
+          <label for="proxy-branches-per-proxy" class="block text-xs font-medium text-secondary mb-1.5">Cabang per Proxy (1–<%= maxBranches %>)</label>
+          <input type="number" id="proxy-branches-per-proxy" min="1" max="<%= maxBranches %>" value="<%= pxBranchesPer %>" class="input-field w-full h-10 px-3 rounded-xl text-sm tabular-nums">
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label for="proxy-default-protocol" class="block text-xs text-secondary mb-1">Protokol Default</label>
+            <select id="proxy-default-protocol" class="input-field w-full h-9 px-2.5 rounded-xl text-xs">
+              <option value="http" <%= pxProto === 'http' ? 'selected' : '' %>>HTTP</option>
+              <option value="socks5" <%= pxProto === 'socks5' ? 'selected' : '' %>>SOCKS5</option>
+            </select>
+          </div>
+          <div>
+            <label for="proxy-max-failures" class="block text-xs text-secondary mb-1">Batas Gagal (1–20)</label>
+            <input type="number" id="proxy-max-failures" min="1" max="20" value="<%= pxMaxFail %>" class="input-field w-full h-9 px-2.5 rounded-xl text-xs tabular-nums">
+          </div>
+          <div>
+            <label for="proxy-cooldown-minutes" class="block text-xs text-secondary mb-1">Cooldown (mnt)</label>
+            <input type="number" id="proxy-cooldown-minutes" min="1" max="180" value="<%= pxCooldown %>" class="input-field w-full h-9 px-2.5 rounded-xl text-xs tabular-nums">
+          </div>
+        </div>
+
+        <div class="p-3.5 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs text-amber-800 dark:text-amber-200 leading-relaxed">
+          <strong>Graceful Halt:</strong> Jika seluruh proxy habis atau terblokir, scraper berhenti aman tanpa diam-diam memakai IP server dan menyimpan checkpoint untuk di-Resume.
+        </div>
+      </div>
+
+      <!-- Right Column -->
+      <div class="lg:col-span-6 space-y-4">
+        <div>
+          <label for="proxy-webshare-url" class="block text-xs font-medium text-secondary mb-1.5">Webshare Download URL (Opsional)</label>
+          <div class="flex gap-2">
+            <input
+              type="text"
+              id="proxy-webshare-url"
+              placeholder="https://proxy.webshare.io/api/v2/proxy/list/download/..."
+              class="input-field flex-1 h-10 px-3 rounded-xl text-xs font-mono"
+            >
+            <button type="button" id="proxy-sync-webshare-btn" class="btn-glass h-10 px-3.5 rounded-xl text-xs font-semibold text-accent whitespace-nowrap">
+              Sync dari Webshare
+            </button>
+          </div>
+          <p id="proxy-webshare-saved-hint" class="text-[11px] text-emerald-600 dark:text-emerald-400 mt-1 <%= pxHasWsUrl ? '' : 'hidden' %>">
+            URL tersimpan: <code class="font-mono"><%= pxMaskedWsUrl %></code>
+          </p>
+        </div>
+
+        <div>
+          <label for="proxy-list-textarea" class="block text-xs font-medium text-secondary mb-1.5">Daftar Proxy (1 per baris, <code class="font-mono">#</code> komentar)</label>
+          <textarea
+            id="proxy-list-textarea"
+            rows="6"
+            placeholder="198.23.239.134:6540:username:password&#10;http://username:password@198.23.239.135:6541&#10;socks5://username:password@198.23.239.136:6542"
+            class="input-field w-full p-3 rounded-xl text-xs font-mono"
+          ></textarea>
+          <label class="inline-flex items-center gap-2 text-xs text-secondary mt-2 cursor-pointer">
+            <input type="checkbox" id="proxy-replace-list" class="w-3.5 h-3.5 rounded accent-[var(--accent)]">
+            <span>Ganti seluruh daftar proxy lama (jika tidak dicentang, proxy baru ditambahkan)</span>
+          </label>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-3 pt-1">
+          <button type="submit" id="proxy-save-btn" class="btn-primary h-10 px-5 rounded-xl text-sm">
+            Simpan Pengaturan Proxy
+          </button>
+          <span class="text-xs text-muted">Password selalu di-mask di log &amp; tampilan.</span>
+        </div>
+      </div>
+    </form>
+
+    <!-- Saved Proxy Table -->
+    <div class="pt-4 border-t border-subtle space-y-3">
+      <h4 class="font-display text-sm font-bold text-primary">
+        Daftar Proxy Tersimpan (<span id="proxy-total-count" class="tabular-nums"><%= pxSummary.total %></span>)
+      </h4>
+      <div class="overflow-x-auto">
+        <table class="w-full text-xs text-left">
+          <thead class="bg-subtle text-secondary">
+            <tr>
+              <th class="px-3 py-2.5 rounded-l-lg">Proxy (Masked)</th>
+              <th class="px-3 py-2.5">Sumber</th>
+              <th class="px-3 py-2.5">Status</th>
+              <th class="px-3 py-2.5">Latency</th>
+              <th class="px-3 py-2.5">Error Terakhir</th>
+              <th class="px-3 py-2.5 rounded-r-lg text-right">Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="proxy-table-body" class="divide-y divide-[var(--border-subtle)] text-secondary">
+            <% if (pxList.length === 0) { %>
+              <tr>
+                <td colspan="6" class="py-6 text-center text-muted">Belum ada proxy tersimpan. Gunakan Sync dari Webshare atau tempel daftar proxy di atas.</td>
+              </tr>
+            <% } else { %>
+              <% pxList.forEach(function (px) { %>
+                <%
+                  var pxBadge = px.lastStatus === 'ok' ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' :
+                    (px.lastStatus === 'blocked' ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300' :
+                    (px.lastStatus === 'dead' ? 'bg-red-500/15 text-red-700 dark:text-red-300' : 'bg-subtle text-secondary'));
+                %>
+                <tr class="hover:bg-subtle/40 transition-colors">
+                  <td class="px-3 py-2.5 font-mono text-primary whitespace-nowrap"><%= px.maskedUrl %></td>
+                  <td class="px-3 py-2.5 uppercase"><%= px.source || 'manual' %></td>
+                  <td class="px-3 py-2.5"><span class="px-2 py-0.5 rounded uppercase text-[10px] font-semibold <%= pxBadge %>"><%= px.lastStatus || 'untested' %></span></td>
+                  <td class="px-3 py-2.5 whitespace-nowrap font-mono tabular-nums"><%= px.latencyMs != null ? (px.latencyMs + ' ms') : '-' %></td>
+                  <td class="px-3 py-2.5 text-muted"><%= px.lastError || '-' %></td>
+                  <td class="px-3 py-2.5 text-right"><button type="button" class="proxy-delete-btn text-red-500 dark:text-red-400 hover:underline font-medium" data-proxy-id="<%= px.id %>">Hapus</button></td>
+                </tr>
+              <% }); %>
+            <% } %>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================
+       BLOCK 3: Periodic Auto-Scraper Schedule
+       ============================================================ -->
+  <section class="surface-card rounded-2xl p-5 sm:p-6 space-y-5">
+    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-subtle">
+      <div class="space-y-1">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <h3 class="font-display text-lg sm:text-xl font-bold text-primary">Periodic Auto-Scraper</h3>
+          <span
+            id="schedule-status-badge"
+            class="px-2.5 py-0.5 text-xs font-semibold rounded-full border <%= !schedKillOk ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/35' : (schedActive ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35' : 'bg-subtle text-secondary border-subtle') %>"
           >
-            Open in new tab ↗
-          </a>
+            <%= !schedKillOk ? 'KILL-SWITCH OFF' : (schedActive ? 'ACTIVE' : 'PAUSED') %>
+          </span>
         </div>
-      </div>
-      
-      <!-- Use iframe with auto-refresh for output -->
-      <iframe 
-        id="output-console" 
-        src="/admin/scraper/console"
-        class="flex-1 w-full bg-dark-400 border-0"
-        style="min-height: 500px; max-height: 700px;"
-      ></iframe>
-      
-      <!-- Console Footer Stats -->
-      <div class="p-3 bg-dark-300 border-t border-dark-100 flex items-center justify-between text-xs">
-        <div class="flex items-center gap-4">
-          <a href="/admin/scraper" class="text-neon-400 hover:underline">↻ Refresh Page</a>
-        </div>
-        <div id="polling-indicator" class="flex items-center gap-2 text-gray-500">
-          <span class="w-2 h-2 rounded-full <%= isRunning ? 'bg-green-400 animate-pulse' : 'bg-gray-600' %>"></span>
-          <span><%= isRunning ? 'Auto-refreshing (2s)' : 'Idle' %></span>
-        </div>
-      </div>
-    </div>
-  </div>
-  
-</div>
-
-<!-- Proxy Settings Panel (Webshare Free) -->
-<div id="proxy-settings-panel" class="card p-6 mt-6">
-  <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-dark-100">
-    <div>
-      <div class="flex flex-wrap items-center gap-3">
-        <h3 class="text-xl font-bold text-white">Pengaturan Proxy Scraper (Webshare Free)</h3>
-        <span
-          id="proxy-health-badge"
-          class="px-2.5 py-0.5 text-xs font-semibold rounded-full border <%= pxEnabled && pxMode !== 'off' ? 'bg-emerald-900/40 text-emerald-300 border-emerald-500/40' : 'bg-dark-300 text-gray-300 border-dark-100' %>"
-        >
-          <%= pxEnabled && pxMode !== 'off' ? ('ON • ' + pxSummary.healthyCount + '/' + pxSummary.total + ' OK') : 'OFF (Direct)' %>
-        </span>
-      </div>
-      <p class="text-sm text-gray-400 mt-1">
-        Default nonaktif (Direct IP server). Aktifkan jika Anda ingin menjalankan beberapa cabang Full Scraper dengan IP proxy berbeda.
-      </p>
-    </div>
-    <div class="flex flex-wrap gap-2">
-      <button type="button" id="proxy-test-btn" class="px-4 py-2 rounded-lg text-sm font-medium bg-sky-600 hover:bg-sky-700 text-white transition-colors">
-        Test Semua Proxy
-      </button>
-      <button type="button" id="proxy-remove-dead-btn" class="px-4 py-2 rounded-lg text-sm font-medium bg-dark-300 hover:bg-red-900/60 text-gray-200 border border-dark-100 transition-colors">
-        Hapus Proxy Mati
-      </button>
-    </div>
-  </div>
-
-  <!-- Step-by-step Webshare Free Guide -->
-  <details open class="mt-5 p-4 bg-sky-950/30 border border-sky-500/30 rounded-lg text-sm text-gray-200">
-    <summary class="cursor-pointer font-semibold text-sky-300 select-none">
-      Panduan Step-by-Step: Cara Mendapatkan Proxy Gratis dari Webshare Free
-    </summary>
-    <ol class="mt-3 space-y-2 list-decimal list-inside text-xs text-gray-300 leading-relaxed">
-      <li><strong>Daftar akun gratis:</strong> Buka <a href="https://www.webshare.io/" target="_blank" rel="noopener noreferrer" class="text-sky-400 hover:underline">https://www.webshare.io/</a> &rarr; klik <em>Sign Up</em> (gratis <strong>10 proxy permanen</strong>, kuota <strong>1 GB/bulan</strong>, tanpa kartu kredit) &rarr; verifikasi email lalu login.</li>
-      <li><strong>Buka daftar proxy:</strong> Di dashboard Webshare, masuk ke menu <strong>Proxy &rarr; Proxy List</strong> untuk melihat 10 proxy aktif Anda.</li>
-      <li><strong>Masukkan ke AF-Komik (pilih salah satu cara):</strong>
-        <ul class="ml-5 mt-1 space-y-1 list-disc text-gray-400">
-          <li><strong>Cara 1 &mdash; Copy-Paste Langsung:</strong> Klik tombol <strong>Download</strong> di Webshare &rarr; biarkan format <code>IP:Port:Username:Password</code> &rarr; salin semua baris lalu tempel ke kolom <strong>Daftar Proxy</strong> di bawah.</li>
-          <li><strong>Cara 2 &mdash; Sync Otomatis via URL:</strong> Di jendela <strong>Download</strong> Webshare, salin <strong>Proxy List Download URL</strong> &rarr; tempel ke kolom <strong>Webshare Download URL</strong> &rarr; klik <strong>Sync dari Webshare</strong>.</li>
-        </ul>
-      </li>
-      <li><strong>Uji &amp; aktifkan:</strong> Klik <strong>Simpan Pengaturan Proxy</strong>, lalu klik <strong>Test Semua Proxy</strong> untuk memastikan status <code>OK</code> dan melihat latency (ms). Setelah itu centang <strong>Aktifkan Proxy</strong> dan pilih mode pembagian cabang.</li>
-      <li><strong>Tips kuota &amp; keamanan:</strong> Scraper hanya mengambil teks HTML/JSON (bukan mengunduh gambar komik), sehingga kuota 1 GB Webshare Free sangat hemat. Jika seluruh proxy habis atau terblokir, scraper akan <strong>berhenti aman (Graceful Halt)</strong> dan menyimpan posisi terakhir agar bisa di-<strong>Resume</strong> dengan proxy baru maupun mode Direct (OFF).</li>
-    </ol>
-  </details>
-
-  <div id="proxy-feedback" class="hidden mt-4 p-3 rounded-lg text-sm"></div>
-
-  <form id="proxy-config-form" class="mt-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
-    <!-- Left Column -->
-    <div class="lg:col-span-6 space-y-4">
-      <div class="p-3 bg-dark-300/60 border border-dark-100 rounded-lg">
-        <label class="inline-flex items-center gap-2 text-sm font-medium text-white cursor-pointer">
-          <input type="checkbox" id="proxy-enabled" class="w-4 h-4 rounded bg-dark-400 border-dark-100" <%= pxEnabled ? 'checked' : '' %>>
-          <span>Aktifkan Proxy untuk Full Scraper</span>
-        </label>
-        <p class="text-xs text-gray-400 mt-1">Default: <strong>OFF (Direct)</strong> menggunakan IP server. Aktifkan hanya setelah daftar proxy terisi dan lolos uji.</p>
-      </div>
-
-      <div>
-        <label for="proxy-assignment-mode" class="block text-sm text-gray-200 mb-1">Mode Pembagian Proxy</label>
-        <select id="proxy-assignment-mode" class="w-full px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white text-sm focus:outline-none focus:border-neon-500">
-          <option value="off" <%= pxMode === 'off' ? 'selected' : '' %>>OFF &mdash; Direct (Tanpa Proxy)</option>
-          <option value="per_branch" <%= pxMode === 'per_branch' ? 'selected' : '' %>>1 Cabang = 1 Proxy Unik (per_branch)</option>
-          <option value="shared_group" <%= pxMode === 'shared_group' ? 'selected' : '' %>>Beberapa Cabang = 1 Proxy (shared_group)</option>
-          <option value="single_shared" <%= pxMode === 'single_shared' ? 'selected' : '' %>>Semua Cabang = 1 Proxy Utama (single_shared)</option>
-          <option value="rotate" <%= pxMode === 'rotate' ? 'selected' : '' %>>Rotasi Pool Bergantian (rotate)</option>
-        </select>
-        <p id="proxy-mode-help" class="text-xs text-gray-400 mt-1">
-          Pilih bagaimana proxy dibagi ke cabang Full Scraper.
+        <p id="schedule-description" class="text-sm text-secondary">
+          <%= schedState.description || 'Setiap hari pukul 07:00 WIB' %>
+        </p>
+        <p class="text-xs text-muted">
+          Jadwal berikutnya:
+          <span id="schedule-next-run" class="text-accent font-mono tabular-nums">
+            <%= schedState.nextRunAt ? new Date(schedState.nextRunAt).toLocaleString('id-ID', { timeZone: schedTz }) : '-' %>
+          </span>
         </p>
       </div>
 
-      <div id="proxy-branches-per-proxy-wrap" class="<%= pxMode === 'shared_group' ? '' : 'hidden' %>">
-        <label for="proxy-branches-per-proxy" class="block text-sm text-gray-200 mb-1">Cabang per Proxy (1–<%= maxBranches %>)</label>
-        <input type="number" id="proxy-branches-per-proxy" min="1" max="<%= maxBranches %>" value="<%= pxBranchesPer %>" class="w-full px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white text-sm">
-        <p class="text-xs text-gray-400 mt-1">Contoh: jika 4 cabang dan nilai <strong>2</strong>, maka Cabang 1&ndash;2 memakai Proxy #1 dan Cabang 3&ndash;4 memakai Proxy #2.</p>
-      </div>
-
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div>
-          <label for="proxy-default-protocol" class="block text-xs text-gray-300 mb-1">Protokol Default</label>
-          <select id="proxy-default-protocol" class="w-full px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white text-sm">
-            <option value="http" <%= pxProto === 'http' ? 'selected' : '' %>>HTTP (default)</option>
-            <option value="socks5" <%= pxProto === 'socks5' ? 'selected' : '' %>>SOCKS5</option>
-          </select>
-          <p class="text-[11px] text-gray-500 mt-1">Dipakai untuk baris Webshare tanpa awalan protokol.</p>
-        </div>
-        <div>
-          <label for="proxy-max-failures" class="block text-xs text-gray-300 mb-1">Batas Gagal (1–20)</label>
-          <input type="number" id="proxy-max-failures" min="1" max="20" value="<%= pxMaxFail %>" class="w-full px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white text-sm">
-          <p class="text-[11px] text-gray-500 mt-1">Gagal beruntun sebelum cooldown &amp; ganti cadangan.</p>
-        </div>
-        <div>
-          <label for="proxy-cooldown-minutes" class="block text-xs text-gray-300 mb-1">Cooldown (mnt)</label>
-          <input type="number" id="proxy-cooldown-minutes" min="1" max="180" value="<%= pxCooldown %>" class="w-full px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white text-sm">
-          <p class="text-[11px] text-gray-500 mt-1">Waktu istirahat proxy yang kena 429/blokir.</p>
-        </div>
-      </div>
-
-      <div class="p-3 bg-amber-950/30 border border-amber-500/30 rounded-lg text-xs text-amber-200 leading-relaxed">
-        <strong>Perilaku saat proxy habis / terblokir semua:</strong> Scraper akan <strong>Berhenti Aman (Graceful Halt)</strong> tanpa diam-diam memakai IP server, lalu menyimpan checkpoint posisi halaman &amp; komik terakhir. Anda tinggal mengganti proxy baru atau mematikan proxy (Direct), lalu klik <strong>Run Full Scraper (Resume)</strong>.
+      <div class="flex flex-wrap gap-2">
+        <button
+          type="button"
+          id="schedule-toggle-btn"
+          data-enabled="<%= schedEnabled ? 'true' : 'false' %>"
+          class="h-9 px-4 rounded-xl text-xs font-semibold transition-colors <%= schedEnabled ? 'bg-amber-600 hover:bg-amber-700 text-white' : 'bg-emerald-600 hover:bg-emerald-700 text-white' %>"
+        >
+          <%= schedEnabled ? 'Nonaktifkan Jadwal' : 'Aktifkan Jadwal' %>
+        </button>
+        <button
+          type="button"
+          id="schedule-run-now-btn"
+          <%= isRunning ? 'disabled' : '' %>
+          class="btn-primary h-9 px-4 rounded-xl text-xs font-semibold"
+        >
+          Jalankan Sekarang
+        </button>
       </div>
     </div>
 
-    <!-- Right Column -->
-    <div class="lg:col-span-6 space-y-4">
-      <div>
-        <label for="proxy-webshare-url" class="block text-sm text-gray-200 mb-1">Webshare Download URL (Opsional)</label>
-        <div class="flex gap-2">
-          <input
-            type="text"
-            id="proxy-webshare-url"
-            placeholder="https://proxy.webshare.io/api/v2/proxy/list/download/..."
-            class="flex-1 px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white text-xs font-mono focus:outline-none focus:border-neon-500"
-          >
-          <button type="button" id="proxy-sync-webshare-btn" class="px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold whitespace-nowrap">
-            Sync dari Webshare
+    <div id="schedule-feedback" class="hidden p-3 rounded-xl text-sm border"></div>
+
+    <form id="periodic-schedule-form" class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <!-- Left: Timing -->
+      <div class="lg:col-span-6 space-y-4">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="schedule-type" class="block text-xs font-medium text-secondary mb-1.5">Mode Jadwal</label>
+            <select id="schedule-type" name="scheduleType" class="input-field w-full h-10 px-3 rounded-xl text-sm">
+              <option value="daily" <%= schedType === 'daily' ? 'selected' : '' %>>Setiap Hari (Jam Tertentu)</option>
+              <option value="every_hours" <%= schedType === 'every_hours' ? 'selected' : '' %>>Setiap N Jam</option>
+              <option value="every_minutes" <%= schedType === 'every_minutes' ? 'selected' : '' %>>Setiap N Menit (min. 15)</option>
+              <option value="cron" <%= schedType === 'cron' ? 'selected' : '' %>>Custom Cron (5-field)</option>
+            </select>
+          </div>
+
+          <div>
+            <label for="schedule-timezone" class="block text-xs font-medium text-secondary mb-1.5">Timezone</label>
+            <select id="schedule-timezone" name="timezone" class="input-field w-full h-10 px-3 rounded-xl text-sm">
+              <option value="Asia/Jakarta" <%= schedTz === 'Asia/Jakarta' ? 'selected' : '' %>>Asia/Jakarta (WIB)</option>
+              <option value="Asia/Makassar" <%= schedTz === 'Asia/Makassar' ? 'selected' : '' %>>Asia/Makassar (WITA)</option>
+              <option value="Asia/Jayapura" <%= schedTz === 'Asia/Jayapura' ? 'selected' : '' %>>Asia/Jayapura (WIT)</option>
+              <option value="UTC" <%= schedTz === 'UTC' ? 'selected' : '' %>>UTC</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="mode-daily" class="<%= schedType === 'daily' ? '' : 'hidden' %>">
+          <label for="schedule-times" class="block text-xs font-medium text-secondary mb-1.5">Jam Eksekusi (HH:mm, pisah koma maks 6)</label>
+          <input type="text" id="schedule-times" value="<%= schedTimes %>" placeholder="07:00 atau 07:00, 19:00" class="input-field w-full h-10 px-3 rounded-xl text-sm font-mono">
+        </div>
+
+        <div id="mode-every_hours" class="grid grid-cols-2 gap-3 <%= schedType === 'every_hours' ? '' : 'hidden' %>">
+          <div>
+            <label for="schedule-interval-hours" class="block text-xs font-medium text-secondary mb-1.5">Setiap N Jam (1–24)</label>
+            <input type="number" id="schedule-interval-hours" min="1" max="24" value="<%= schedConfig.intervalHours || 6 %>" class="input-field w-full h-10 px-3 rounded-xl text-sm tabular-nums">
+          </div>
+          <div>
+            <label for="schedule-minute-offset" class="block text-xs font-medium text-secondary mb-1.5">Pada Menit ke- (0–59)</label>
+            <input type="number" id="schedule-minute-offset" min="0" max="59" value="<%= schedConfig.minuteOffset != null ? schedConfig.minuteOffset : 0 %>" class="input-field w-full h-10 px-3 rounded-xl text-sm tabular-nums">
+          </div>
+        </div>
+
+        <div id="mode-every_minutes" class="<%= schedType === 'every_minutes' ? '' : 'hidden' %>">
+          <label for="schedule-interval-minutes" class="block text-xs font-medium text-secondary mb-1.5">Setiap N Menit (15–59)</label>
+          <input type="number" id="schedule-interval-minutes" min="15" max="59" value="<%= schedConfig.intervalMinutes || 30 %>" class="input-field w-full h-10 px-3 rounded-xl text-sm tabular-nums">
+          <p class="text-[11px] text-muted mt-1">Minimal 15 menit untuk menjaga beban database &amp; mencegah rate limit.</p>
+        </div>
+
+        <div id="mode-cron" class="<%= schedType === 'cron' ? '' : 'hidden' %>">
+          <label for="schedule-cron-expression" class="block text-xs font-medium text-secondary mb-1.5">Ekspresi Cron (5 field)</label>
+          <input type="text" id="schedule-cron-expression" value="<%= schedConfig.cronExpression || '0 7 * * *' %>" placeholder="0 7 * * *" class="input-field w-full h-10 px-3 rounded-xl text-sm font-mono">
+          <p class="text-[11px] text-muted mt-1">Format: menit jam tanggal bulan hari (interval minimal 15 menit).</p>
+        </div>
+
+        <div>
+          <span class="block text-xs font-medium text-secondary mb-2">Sumber Scraper (berurutan bila keduanya dipilih)</span>
+          <div class="flex flex-wrap gap-4">
+            <label class="inline-flex items-center gap-2 text-sm text-primary cursor-pointer">
+              <input type="checkbox" class="schedule-source-cb w-4 h-4 rounded accent-[var(--accent)]" value="shinigami" <%= schedSources.includes('shinigami') ? 'checked' : '' %>>
+              <span>Shinigami (default)</span>
+            </label>
+            <label class="inline-flex items-center gap-2 text-sm text-primary cursor-pointer">
+              <input type="checkbox" class="schedule-source-cb w-4 h-4 rounded accent-[var(--accent)]" value="komiku" <%= schedSources.includes('komiku') ? 'checked' : '' %>>
+              <span>Komiku.org</span>
+            </label>
+          </div>
+        </div>
+
+        <label class="inline-flex items-center gap-2.5 text-sm font-semibold text-primary cursor-pointer">
+          <input type="checkbox" id="schedule-enabled" class="w-4 h-4 rounded accent-[var(--accent)]" <%= schedEnabled ? 'checked' : '' %>>
+          <span>Aktifkan Periodic Auto-Scraper</span>
+        </label>
+      </div>
+
+      <!-- Right: Scraper Options -->
+      <div class="lg:col-span-6 space-y-4">
+        <div class="grid grid-cols-3 gap-3">
+          <div>
+            <label for="schedule-pages" class="block text-xs text-secondary mb-1">Pages (1–50)</label>
+            <input type="number" id="schedule-pages" min="1" max="50" value="<%= schedOpts.pages || 5 %>" class="input-field w-full h-9 px-2.5 rounded-xl text-sm tabular-nums">
+          </div>
+          <div>
+            <label for="schedule-limit" class="block text-xs text-secondary mb-1">Limit (1–1000)</label>
+            <input type="number" id="schedule-limit" min="1" max="1000" value="<%= schedOpts.limit || 100 %>" class="input-field w-full h-9 px-2.5 rounded-xl text-sm tabular-nums">
+          </div>
+          <div>
+            <label for="schedule-timeout" class="block text-xs text-secondary mb-1">Timeout (mnt)</label>
+            <input type="number" id="schedule-timeout" min="5" max="360" value="<%= schedOpts.timeoutMinutes || 45 %>" class="input-field w-full h-9 px-2.5 rounded-xl text-sm tabular-nums">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-sm">
+          <label class="inline-flex items-center gap-2 text-primary cursor-pointer">
+            <input type="checkbox" id="schedule-skip-images" class="w-4 h-4 rounded accent-[var(--accent)]" <%= schedOpts.skipImages ? 'checked' : '' %>>
+            <span>Skip Images</span>
+          </label>
+          <label class="inline-flex items-center gap-2 text-primary cursor-pointer">
+            <input type="checkbox" id="schedule-update-ongoing" class="w-4 h-4 rounded accent-[var(--accent)]" <%= schedOpts.updateOngoing ? 'checked' : '' %>>
+            <span>Update Ongoing</span>
+          </label>
+          <label class="inline-flex items-center gap-2 text-primary cursor-pointer">
+            <input type="checkbox" id="schedule-retry" class="w-4 h-4 rounded accent-[var(--accent)]" <%= schedOpts.retryOnFailure !== false ? 'checked' : '' %>>
+            <span>Auto-retry 1x bila gagal</span>
+          </label>
+        </div>
+
+        <div class="grid grid-cols-3 gap-3">
+          <div>
+            <label for="schedule-ongoing-limit" class="block text-xs text-secondary mb-1">Ongoing Limit</label>
+            <input type="number" id="schedule-ongoing-limit" min="1" max="500" value="<%= schedOpts.ongoingLimit || 50 %>" class="input-field w-full h-9 px-2.5 rounded-xl text-sm tabular-nums">
+          </div>
+          <div>
+            <label for="schedule-ongoing-hours" class="block text-xs text-secondary mb-1">Ongoing Hours</label>
+            <input type="number" id="schedule-ongoing-hours" min="1" max="720" value="<%= schedOpts.ongoingHours || 24 %>" class="input-field w-full h-9 px-2.5 rounded-xl text-sm tabular-nums">
+          </div>
+          <div>
+            <label for="schedule-retry-delay" class="block text-xs text-secondary mb-1">Retry Delay (mnt)</label>
+            <input type="number" id="schedule-retry-delay" min="1" max="60" value="<%= schedOpts.retryDelayMinutes || 5 %>" class="input-field w-full h-9 px-2.5 rounded-xl text-sm tabular-nums">
+          </div>
+        </div>
+
+        <div class="pt-1">
+          <button type="submit" id="schedule-save-btn" class="btn-primary h-10 px-5 rounded-xl text-sm">
+            Simpan Jadwal
           </button>
         </div>
-        <p class="text-xs text-gray-400 mt-1">
-          Diambil dari Webshare &rarr; <em>Proxy &rarr; Proxy List &rarr; Download &rarr; Proxy List Download URL</em>. Token link otomatis disembunyikan setelah disimpan.
-        </p>
-        <p id="proxy-webshare-saved-hint" class="text-[11px] text-emerald-400 mt-1 <%= pxHasWsUrl ? '' : 'hidden' %>">
-          URL tersimpan: <code class="font-mono"><%= pxMaskedWsUrl %></code>
-        </p>
       </div>
+    </form>
 
-      <div>
-        <label for="proxy-list-textarea" class="block text-sm text-gray-200 mb-1">Daftar Proxy (1 proxy per baris, <code>#</code> untuk komentar)</label>
-        <textarea
-          id="proxy-list-textarea"
-          rows="6"
-          placeholder="198.23.239.134:6540:username:password&#10;http://username:password@198.23.239.135:6541&#10;socks5://username:password@198.23.239.136:6542"
-          class="w-full px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white text-xs font-mono focus:outline-none focus:border-neon-500"
-        ></textarea>
-        <div class="mt-1.5 text-[11px] text-gray-400 space-y-0.5 leading-snug">
-          <p><strong>Sumber:</strong> Copy dari Webshare (<em>Proxy List &rarr; Download</em>). <strong>Biarkan kosong</strong> jika hanya ingin mengubah pengaturan tanpa menghapus daftar proxy tersimpan.</p>
-          <p><strong>Format didukung:</strong> <code>ip:port:username:password</code> (Webshare), <code>http://user:pass@ip:port</code>, <code>socks5://user:pass@ip:port</code>, atau <code>ip:port</code>.</p>
-        </div>
-        <label class="inline-flex items-center gap-2 text-xs text-gray-300 mt-2 cursor-pointer">
-          <input type="checkbox" id="proxy-replace-list" class="w-3.5 h-3.5 rounded bg-dark-400 border-dark-100">
-          <span>Ganti seluruh daftar proxy lama (jika tidak dicentang, proxy baru akan ditambahkan)</span>
-        </label>
-      </div>
-
-      <div class="pt-1 flex flex-wrap gap-3 items-center">
-        <button type="submit" id="proxy-save-btn" class="px-5 py-2.5 bg-neon-600 hover:bg-neon-700 text-white rounded-lg text-sm font-semibold transition-colors">
-          Simpan Pengaturan Proxy
-        </button>
-        <span class="text-xs text-gray-500">Password selalu di-mask di log &amp; tampilan.</span>
-      </div>
-    </div>
-  </form>
-
-  <!-- Saved Proxy List Table -->
-  <div class="mt-6 pt-5 border-t border-dark-100">
-    <h4 class="text-sm font-semibold text-white mb-3">Daftar Proxy Tersimpan (<span id="proxy-total-count"><%= pxSummary.total %></span>)</h4>
-    <div class="overflow-x-auto">
-      <table class="w-full text-xs text-left">
-        <thead class="text-gray-400 border-b border-dark-100">
-          <tr>
-            <th class="py-2 pr-4">Proxy (Masked)</th>
-            <th class="py-2 pr-4">Sumber</th>
-            <th class="py-2 pr-4">Status</th>
-            <th class="py-2 pr-4">Latency</th>
-            <th class="py-2 pr-4">Error Terakhir</th>
-            <th class="py-2">Aksi</th>
-          </tr>
-        </thead>
-        <tbody id="proxy-table-body" class="divide-y divide-dark-300/40 text-gray-300">
-          <% if (pxList.length === 0) { %>
-          <tr>
-            <td colspan="6" class="py-4 text-center text-gray-500">Belum ada proxy tersimpan. Gunakan Sync dari Webshare atau tempel daftar proxy di atas.</td>
-          </tr>
-          <% } else { %>
-            <% pxList.forEach(function(px) { %>
-            <%
-              var pxBadge = px.lastStatus === 'ok' ? 'bg-emerald-900/50 text-emerald-300' :
-                (px.lastStatus === 'blocked' ? 'bg-amber-900/50 text-amber-300' :
-                (px.lastStatus === 'dead' ? 'bg-red-900/50 text-red-300' : 'bg-dark-200 text-gray-300'));
-            %>
+    <!-- Execution History Table -->
+    <div class="pt-4 border-t border-subtle space-y-3">
+      <h4 class="font-display text-sm font-bold text-primary">Riwayat Eksekusi Periodic (20 terakhir)</h4>
+      <div class="overflow-x-auto">
+        <table class="w-full text-xs text-left">
+          <thead class="bg-subtle text-secondary">
             <tr>
-              <td class="py-2 pr-4 font-mono whitespace-nowrap"><%= px.maskedUrl %></td>
-              <td class="py-2 pr-4 uppercase"><%= px.source || 'manual' %></td>
-              <td class="py-2 pr-4"><span class="px-2 py-0.5 rounded uppercase text-[10px] font-semibold <%= pxBadge %>"><%= px.lastStatus || 'untested' %></span></td>
-              <td class="py-2 pr-4 whitespace-nowrap"><%= px.latencyMs != null ? (px.latencyMs + ' ms') : '-' %></td>
-              <td class="py-2 pr-4 text-gray-400"><%= px.lastError || '-' %></td>
-              <td class="py-2"><button type="button" class="proxy-delete-btn text-red-400 hover:text-red-300" data-proxy-id="<%= px.id %>">Hapus</button></td>
+              <th class="px-3 py-2.5 rounded-l-lg">Waktu Mulai</th>
+              <th class="px-3 py-2.5">Trigger</th>
+              <th class="px-3 py-2.5">Sumber</th>
+              <th class="px-3 py-2.5">Durasi</th>
+              <th class="px-3 py-2.5">Status</th>
+              <th class="px-3 py-2.5 rounded-r-lg">Ringkasan</th>
             </tr>
-            <% }); %>
-          <% } %>
-        </tbody>
-      </table>
+          </thead>
+          <tbody id="schedule-history-body" class="divide-y divide-[var(--border-subtle)] text-secondary">
+            <% if (schedHistory.length === 0) { %>
+              <tr>
+                <td colspan="6" class="py-6 text-center text-muted">Belum ada riwayat eksekusi periodic.</td>
+              </tr>
+            <% } else { %>
+              <% schedHistory.forEach(function (item) { %>
+                <%
+                  var badgeCls = item.status === 'completed' ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' :
+                    (item.status === 'timeout' ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300' :
+                    (item.status === 'skipped' ? 'bg-subtle text-secondary' : 'bg-red-500/15 text-red-700 dark:text-red-300'));
+                  var durSec = item.durationMs ? Math.round(item.durationMs / 1000) : 0;
+                %>
+                <tr class="hover:bg-subtle/40 transition-colors">
+                  <td class="px-3 py-2.5 whitespace-nowrap font-mono tabular-nums"><%= item.startedAt ? new Date(item.startedAt).toLocaleString('id-ID', { timeZone: schedTz }) : '-' %></td>
+                  <td class="px-3 py-2.5 uppercase"><%= item.trigger || 'scheduled' %></td>
+                  <td class="px-3 py-2.5"><%= Array.isArray(item.sources) ? item.sources.join(', ') : '-' %></td>
+                  <td class="px-3 py-2.5 whitespace-nowrap font-mono tabular-nums"><%= durSec %>s</td>
+                  <td class="px-3 py-2.5"><span class="px-2 py-0.5 rounded uppercase text-[10px] font-semibold <%= badgeCls %>"><%= item.status %></span></td>
+                  <td class="px-3 py-2.5 text-muted"><%= item.summary || '-' %></td>
+                </tr>
+              <% }); %>
+            <% } %>
+          </tbody>
+        </table>
+      </div>
     </div>
-  </div>
+  </section>
 </div>
 
-<!-- Periodic Auto-Scraper Schedule Panel -->
-<div class="card p-6 mt-6">
-  <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-dark-100">
-    <div>
-      <div class="flex flex-wrap items-center gap-3">
-        <h3 class="text-xl font-bold text-white">Periodic Auto-Scraper</h3>
-        <span
-          id="schedule-status-badge"
-          class="px-2.5 py-0.5 text-xs font-semibold rounded-full border <%= !schedKillOk ? 'bg-amber-900/40 text-amber-300 border-amber-500/40' : (schedActive ? 'bg-emerald-900/40 text-emerald-300 border-emerald-500/40' : 'bg-dark-300 text-gray-300 border-dark-100') %>"
-        >
-          <%= !schedKillOk ? 'KILL-SWITCH OFF' : (schedActive ? 'ACTIVE' : 'PAUSED') %>
-        </span>
-      </div>
-      <p id="schedule-description" class="text-sm text-gray-400 mt-1">
-        <%= schedState.description || 'Setiap hari pukul 07:00 WIB' %>
-      </p>
-      <p class="text-xs text-gray-500 mt-1">
-        Jadwal berikutnya:
-        <span id="schedule-next-run" class="text-neon-400 font-mono">
-          <%= schedState.nextRunAt ? new Date(schedState.nextRunAt).toLocaleString('id-ID', { timeZone: schedTz }) : '-' %>
-        </span>
-      </p>
-    </div>
-
-    <div class="flex flex-wrap gap-2">
-      <button
-        type="button"
-        id="schedule-toggle-btn"
-        data-enabled="<%= schedEnabled ? 'true' : 'false' %>"
-        class="px-4 py-2 rounded-lg text-sm font-medium transition-colors <%= schedEnabled ? 'bg-amber-600 hover:bg-amber-700 text-white' : 'bg-emerald-600 hover:bg-emerald-700 text-white' %>"
-      >
-        <%= schedEnabled ? 'Nonaktifkan Jadwal' : 'Aktifkan Jadwal' %>
-      </button>
-      <button
-        type="button"
-        id="schedule-run-now-btn"
-        <%= isRunning ? 'disabled' : '' %>
-        class="px-4 py-2 rounded-lg text-sm font-medium bg-neon-600 hover:bg-neon-700 disabled:bg-gray-600 disabled:cursor-not-allowed text-white transition-colors"
-      >
-        Jalankan Sekarang
-      </button>
-    </div>
-  </div>
-
-  <div id="schedule-feedback" class="hidden mt-4 p-3 rounded-lg text-sm"></div>
-
-  <form id="periodic-schedule-form" class="mt-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
-    <!-- Left: Timing -->
-    <div class="lg:col-span-6 space-y-4">
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div>
-          <label for="schedule-type" class="block text-sm text-gray-300 mb-1">Mode Jadwal</label>
-          <select
-            id="schedule-type"
-            name="scheduleType"
-            class="w-full px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white text-sm focus:outline-none focus:border-neon-500"
-          >
-            <option value="daily" <%= schedType === 'daily' ? 'selected' : '' %>>Setiap Hari (Jam Tertentu)</option>
-            <option value="every_hours" <%= schedType === 'every_hours' ? 'selected' : '' %>>Setiap N Jam</option>
-            <option value="every_minutes" <%= schedType === 'every_minutes' ? 'selected' : '' %>>Setiap N Menit (min. 15)</option>
-            <option value="cron" <%= schedType === 'cron' ? 'selected' : '' %>>Custom Cron (5-field)</option>
-          </select>
-        </div>
-
-        <div>
-          <label for="schedule-timezone" class="block text-sm text-gray-300 mb-1">Timezone</label>
-          <select
-            id="schedule-timezone"
-            name="timezone"
-            class="w-full px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white text-sm focus:outline-none focus:border-neon-500"
-          >
-            <option value="Asia/Jakarta" <%= schedTz === 'Asia/Jakarta' ? 'selected' : '' %>>Asia/Jakarta (WIB)</option>
-            <option value="Asia/Makassar" <%= schedTz === 'Asia/Makassar' ? 'selected' : '' %>>Asia/Makassar (WITA)</option>
-            <option value="Asia/Jayapura" <%= schedTz === 'Asia/Jayapura' ? 'selected' : '' %>>Asia/Jayapura (WIT)</option>
-            <option value="UTC" <%= schedTz === 'UTC' ? 'selected' : '' %>>UTC</option>
-          </select>
-        </div>
-      </div>
-
-      <!-- Daily -->
-      <div id="mode-daily" class="<%= schedType === 'daily' ? '' : 'hidden' %>">
-        <label for="schedule-times" class="block text-sm text-gray-300 mb-1">Jam Eksekusi (HH:mm, pisah koma maks 6)</label>
-        <input
-          type="text"
-          id="schedule-times"
-          value="<%= schedTimes %>"
-          placeholder="07:00 atau 07:00, 19:00"
-          class="w-full px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white text-sm focus:outline-none focus:border-neon-500"
-        >
-      </div>
-
-      <!-- Every Hours -->
-      <div id="mode-every_hours" class="grid grid-cols-2 gap-4 <%= schedType === 'every_hours' ? '' : 'hidden' %>">
-        <div>
-          <label for="schedule-interval-hours" class="block text-sm text-gray-300 mb-1">Setiap N Jam (1–24)</label>
-          <input
-            type="number"
-            id="schedule-interval-hours"
-            min="1"
-            max="24"
-            value="<%= schedConfig.intervalHours || 6 %>"
-            class="w-full px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white text-sm focus:outline-none focus:border-neon-500"
-          >
-        </div>
-        <div>
-          <label for="schedule-minute-offset" class="block text-sm text-gray-300 mb-1">Pada Menit ke- (0–59)</label>
-          <input
-            type="number"
-            id="schedule-minute-offset"
-            min="0"
-            max="59"
-            value="<%= schedConfig.minuteOffset != null ? schedConfig.minuteOffset : 0 %>"
-            class="w-full px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white text-sm focus:outline-none focus:border-neon-500"
-          >
-        </div>
-      </div>
-
-      <!-- Every Minutes -->
-      <div id="mode-every_minutes" class="<%= schedType === 'every_minutes' ? '' : 'hidden' %>">
-        <label for="schedule-interval-minutes" class="block text-sm text-gray-300 mb-1">Setiap N Menit (15–59)</label>
-        <input
-          type="number"
-          id="schedule-interval-minutes"
-          min="15"
-          max="59"
-          value="<%= schedConfig.intervalMinutes || 30 %>"
-          class="w-full px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white text-sm focus:outline-none focus:border-neon-500"
-        >
-        <p class="text-xs text-gray-500 mt-1">Minimal 15 menit untuk menjaga beban database & mencegah rate limit.</p>
-      </div>
-
-      <!-- Custom Cron -->
-      <div id="mode-cron" class="<%= schedType === 'cron' ? '' : 'hidden' %>">
-        <label for="schedule-cron-expression" class="block text-sm text-gray-300 mb-1">Ekspresi Cron (5 field)</label>
-        <input
-          type="text"
-          id="schedule-cron-expression"
-          value="<%= schedConfig.cronExpression || '0 7 * * *' %>"
-          placeholder="0 7 * * *"
-          class="w-full px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white font-mono text-sm focus:outline-none focus:border-neon-500"
-        >
-        <p class="text-xs text-gray-500 mt-1">Format: menit jam tanggal bulan hari. Interval minimal 15 menit.</p>
-      </div>
-
-      <!-- Source Selection -->
-      <div>
-        <span class="block text-sm text-gray-300 mb-2">Sumber Scraper (bisa pilih satu atau keduanya berurutan)</span>
-        <div class="flex flex-wrap gap-4">
-          <label class="inline-flex items-center gap-2 text-sm text-gray-200 cursor-pointer">
-            <input
-              type="checkbox"
-              class="schedule-source-cb w-4 h-4 rounded bg-dark-400 border-dark-100"
-              value="shinigami"
-              <%= schedSources.includes('shinigami') ? 'checked' : '' %>
-            >
-            <span>Shinigami (default)</span>
-          </label>
-          <label class="inline-flex items-center gap-2 text-sm text-gray-200 cursor-pointer">
-            <input
-              type="checkbox"
-              class="schedule-source-cb w-4 h-4 rounded bg-dark-400 border-dark-100"
-              value="komiku"
-              <%= schedSources.includes('komiku') ? 'checked' : '' %>
-            >
-            <span>Komiku.org</span>
-          </label>
-        </div>
-      </div>
-
-      <label class="inline-flex items-center gap-2 text-sm text-gray-200 cursor-pointer">
-        <input
-          type="checkbox"
-          id="schedule-enabled"
-          class="w-4 h-4 rounded bg-dark-400 border-dark-100"
-          <%= schedEnabled ? 'checked' : '' %>
-        >
-        <span>Aktifkan Periodic Auto-Scraper</span>
-      </label>
-    </div>
-
-    <!-- Right: Scraper Options -->
-    <div class="lg:col-span-6 space-y-4">
-      <div class="grid grid-cols-3 gap-3">
-        <div>
-          <label for="schedule-pages" class="block text-xs text-gray-400 mb-1">Pages (1–50)</label>
-          <input
-            type="number"
-            id="schedule-pages"
-            min="1"
-            max="50"
-            value="<%= schedOpts.pages || 5 %>"
-            class="w-full px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white text-sm"
-          >
-        </div>
-        <div>
-          <label for="schedule-limit" class="block text-xs text-gray-400 mb-1">Limit (1–1000)</label>
-          <input
-            type="number"
-            id="schedule-limit"
-            min="1"
-            max="1000"
-            value="<%= schedOpts.limit || 100 %>"
-            class="w-full px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white text-sm"
-          >
-        </div>
-        <div>
-          <label for="schedule-timeout" class="block text-xs text-gray-400 mb-1">Timeout (mnt)</label>
-          <input
-            type="number"
-            id="schedule-timeout"
-            min="5"
-            max="360"
-            value="<%= schedOpts.timeoutMinutes || 45 %>"
-            class="w-full px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white text-sm"
-          >
-        </div>
-      </div>
-
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-        <label class="inline-flex items-center gap-2 text-gray-200 cursor-pointer">
-          <input type="checkbox" id="schedule-skip-images" class="w-4 h-4 rounded bg-dark-400 border-dark-100" <%= schedOpts.skipImages ? 'checked' : '' %>>
-          <span>Skip Images</span>
-        </label>
-        <label class="inline-flex items-center gap-2 text-gray-200 cursor-pointer">
-          <input type="checkbox" id="schedule-update-ongoing" class="w-4 h-4 rounded bg-dark-400 border-dark-100" <%= schedOpts.updateOngoing ? 'checked' : '' %>>
-          <span>Update Ongoing</span>
-        </label>
-        <label class="inline-flex items-center gap-2 text-gray-200 cursor-pointer">
-          <input type="checkbox" id="schedule-retry" class="w-4 h-4 rounded bg-dark-400 border-dark-100" <%= schedOpts.retryOnFailure !== false ? 'checked' : '' %>>
-          <span>Auto-retry 1x bila gagal</span>
-        </label>
-      </div>
-
-      <div class="grid grid-cols-3 gap-3">
-        <div>
-          <label for="schedule-ongoing-limit" class="block text-xs text-gray-400 mb-1">Ongoing Limit</label>
-          <input type="number" id="schedule-ongoing-limit" min="1" max="500" value="<%= schedOpts.ongoingLimit || 50 %>" class="w-full px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white text-sm">
-        </div>
-        <div>
-          <label for="schedule-ongoing-hours" class="block text-xs text-gray-400 mb-1">Ongoing Hours</label>
-          <input type="number" id="schedule-ongoing-hours" min="1" max="720" value="<%= schedOpts.ongoingHours || 24 %>" class="w-full px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white text-sm">
-        </div>
-        <div>
-          <label for="schedule-retry-delay" class="block text-xs text-gray-400 mb-1">Retry Delay (mnt)</label>
-          <input type="number" id="schedule-retry-delay" min="1" max="60" value="<%= schedOpts.retryDelayMinutes || 5 %>" class="w-full px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white text-sm">
-        </div>
-      </div>
-
-      <div class="pt-1">
-        <button
-          type="submit"
-          id="schedule-save-btn"
-          class="px-5 py-2.5 bg-neon-600 hover:bg-neon-700 text-white rounded-lg text-sm font-semibold transition-colors"
-        >
-          Simpan Jadwal
-        </button>
-      </div>
-    </div>
-  </form>
-
-  <!-- Execution History Table -->
-  <div class="mt-6 pt-5 border-t border-dark-100">
-    <h4 class="text-sm font-semibold text-white mb-3">Riwayat Eksekusi Periodic (20 terakhir)</h4>
-    <div class="overflow-x-auto">
-      <table class="w-full text-xs text-left">
-        <thead class="text-gray-400 border-b border-dark-100">
-          <tr>
-            <th class="py-2 pr-4">Waktu Mulai</th>
-            <th class="py-2 pr-4">Trigger</th>
-            <th class="py-2 pr-4">Sumber</th>
-            <th class="py-2 pr-4">Durasi</th>
-            <th class="py-2 pr-4">Status</th>
-            <th class="py-2">Ringkasan</th>
-          </tr>
-        </thead>
-        <tbody id="schedule-history-body" class="divide-y divide-dark-300/40 text-gray-300">
-          <% if (schedHistory.length === 0) { %>
-          <tr>
-            <td colspan="6" class="py-4 text-center text-gray-500">Belum ada riwayat eksekusi periodic.</td>
-          </tr>
-          <% } else { %>
-            <% schedHistory.forEach(function(item) { %>
-            <%
-              var badgeCls = item.status === 'completed' ? 'bg-emerald-900/50 text-emerald-300' :
-                (item.status === 'timeout' ? 'bg-amber-900/50 text-amber-300' :
-                (item.status === 'skipped' ? 'bg-dark-200 text-gray-300' : 'bg-red-900/50 text-red-300'));
-              var durSec = item.durationMs ? Math.round(item.durationMs / 1000) : 0;
-            %>
-            <tr>
-              <td class="py-2 pr-4 whitespace-nowrap"><%= item.startedAt ? new Date(item.startedAt).toLocaleString('id-ID', { timeZone: schedTz }) : '-' %></td>
-              <td class="py-2 pr-4 uppercase"><%= item.trigger || 'scheduled' %></td>
-              <td class="py-2 pr-4"><%= Array.isArray(item.sources) ? item.sources.join(', ') : '-' %></td>
-              <td class="py-2 pr-4 whitespace-nowrap"><%= durSec %>s</td>
-              <td class="py-2 pr-4"><span class="px-2 py-0.5 rounded uppercase text-[10px] font-semibold <%= badgeCls %>"><%= item.status %></span></td>
-              <td class="py-2 text-gray-400"><%= item.summary || '-' %></td>
-            </tr>
-            <% }); %>
-          <% } %>
-        </tbody>
-      </table>
-    </div>
-  </div>
-</div>
+<!-- Script 1: Progress, Source Sync & Console Controls -->
 <script>
-(function() {
-  const sourceSelect = document.getElementById('scraper-source-select');
-  const sourceInputs = document.querySelectorAll('.scraper-source-input');
-  const singleHint = document.getElementById('single-scraper-hint');
-  const branchesInput = document.getElementById('full-branches-input');
-  const startPageInput = document.getElementById('full-start-page');
-  const endPageInput = document.getElementById('full-end-page');
+(function () {
+  var sourceSelect = document.getElementById('scraper-source-select');
+  var sourceInputs = document.querySelectorAll('.scraper-source-input');
+  var singleHint = document.getElementById('single-scraper-hint');
+  var branchesInput = document.getElementById('full-branches-input');
+  var startPageInput = document.getElementById('full-start-page');
+  var endPageInput = document.getElementById('full-end-page');
 
   function syncFullScraperHidden() {
     if (branchesInput) {
-      document.querySelectorAll('.full-branches-hidden').forEach(function(el) { el.value = branchesInput.value; });
+      document.querySelectorAll('.full-branches-hidden').forEach(function (el) { el.value = branchesInput.value; });
     }
     if (startPageInput) {
-      document.querySelectorAll('.full-start-page-hidden').forEach(function(el) { el.value = startPageInput.value; });
+      document.querySelectorAll('.full-start-page-hidden').forEach(function (el) { el.value = startPageInput.value; });
     }
     if (endPageInput) {
-      document.querySelectorAll('.full-end-page-hidden').forEach(function(el) { el.value = endPageInput.value; });
+      document.querySelectorAll('.full-end-page-hidden').forEach(function (el) { el.value = endPageInput.value; });
     }
   }
 
@@ -965,9 +823,9 @@
   function restoreSelectedSource() {
     if (!sourceSelect) return;
     try {
-      const urlSource = new URLSearchParams(window.location.search).get('source');
-      const savedSource = localStorage.getItem('af_admin_scraper_source');
-      const preferred = urlSource || savedSource;
+      var urlSource = new URLSearchParams(window.location.search).get('source');
+      var savedSource = localStorage.getItem('af_admin_scraper_source');
+      var preferred = urlSource || savedSource;
       if (preferred === 'komiku' || preferred === 'shinigami') {
         sourceSelect.value = preferred;
       }
@@ -977,65 +835,63 @@
   }
 
   function syncSource() {
-    const source = getSelectedSource();
+    var source = getSelectedSource();
     try {
       localStorage.setItem('af_admin_scraper_source', source);
     } catch (e) {
       // Ignore storage access errors
     }
-    sourceInputs.forEach(function(input) {
+    sourceInputs.forEach(function (input) {
       input.value = source;
     });
     if (singleHint) {
       singleHint.textContent = source === 'shinigami'
-        ? 'Enter a Shinigami manga UUID, /series/<uuid> URL, existing slug, or title keyword.'
-        : 'Enter the comic parameter from Komiku URL (e.g., "one-piece" from komiku.org/manga/one-piece/)';
+        ? 'Masukkan UUID manga Shinigami, URL /series/<uuid>, slug, atau kata kunci judul.'
+        : 'Masukkan parameter komik dari URL Komiku (contoh: "one-piece").';
     }
     syncFullScraperHidden();
     loadProgress();
   }
 
   function loadProgress() {
-    const source = getSelectedSource();
+    var source = getSelectedSource();
     fetch('/admin/scraper/progress?source=' + encodeURIComponent(source))
-      .then(r => r.json())
-      .then(data => {
-        const pageEl = document.getElementById('progress-page');
-        const statusEl = document.getElementById('progress-status');
-        const timeEl = document.getElementById('progress-time');
-        const haltBanner = document.getElementById('progress-halt-banner');
-        const branchesList = document.getElementById('progress-branches-list');
-        const retryForm = document.getElementById('retry-failed-form');
-        const retryLabel = document.getElementById('retry-failed-label');
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        var pageEl = document.getElementById('progress-page');
+        var statusEl = document.getElementById('progress-status');
+        var timeEl = document.getElementById('progress-time');
+        var haltBanner = document.getElementById('progress-halt-banner');
+        var branchesList = document.getElementById('progress-branches-list');
+        var retryForm = document.getElementById('retry-failed-form');
+        var retryLabel = document.getElementById('retry-failed-label');
 
         if (data.success && data.data) {
-          const p = data.data;
-          const completedCount = Array.isArray(p.completedPages) ? p.completedPages.length : null;
+          var p = data.data;
+          var completedCount = Array.isArray(p.completedPages) ? p.completedPages.length : null;
           pageEl.textContent = completedCount !== null
             ? ('Page ' + (p.lastPage || 0) + ' (' + completedCount + ' done)')
             : ('Page ' + (p.lastPage || 0));
 
-          const st = p.status || 'unknown';
+          var st = p.status || 'unknown';
           statusEl.textContent = st;
           statusEl.className = st === 'completed'
-            ? 'text-green-400'
+            ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
             : (st === 'paused_proxy_exhausted' || st === 'completed_with_warnings' || st === 'paused_stopped')
-              ? 'text-amber-300 font-semibold'
+              ? 'text-amber-600 dark:text-amber-300 font-semibold'
               : st === 'error'
-                ? 'text-red-400'
-                : 'text-yellow-400';
+                ? 'text-red-600 dark:text-red-400 font-semibold'
+                : 'text-accent font-medium';
 
-          if (p.lastUpdated) {
-            timeEl.textContent = new Date(p.lastUpdated).toLocaleString('id-ID');
-          } else {
-            timeEl.textContent = '-';
-          }
+          timeEl.textContent = p.lastUpdated
+            ? new Date(p.lastUpdated).toLocaleString('id-ID')
+            : '-';
 
-          const partialKeys = p.partialPages && typeof p.partialPages === 'object' ? Object.keys(p.partialPages) : [];
-          const fPages = Array.isArray(p.failedPages) ? p.failedPages.length : 0;
-          const fComics = Array.isArray(p.failedComics) ? p.failedComics.length : 0;
-          const fChapters = Array.isArray(p.failedChapters) ? p.failedChapters.length : 0;
-          const totalFailed = fPages + fComics + fChapters;
+          var partialKeys = p.partialPages && typeof p.partialPages === 'object' ? Object.keys(p.partialPages) : [];
+          var fPages = Array.isArray(p.failedPages) ? p.failedPages.length : 0;
+          var fComics = Array.isArray(p.failedComics) ? p.failedComics.length : 0;
+          var fChapters = Array.isArray(p.failedChapters) ? p.failedChapters.length : 0;
+          var totalFailed = fPages + fComics + fChapters;
 
           if (retryForm && retryLabel) {
             if (totalFailed > 0 || partialKeys.length > 0) {
@@ -1050,7 +906,7 @@
             if (st === 'paused_proxy_exhausted' || st === 'paused_stopped' || partialKeys.length > 0 || totalFailed > 0) {
               haltBanner.classList.remove('hidden');
               haltBanner.textContent = '';
-              const title = document.createElement('div');
+              var title = document.createElement('div');
               title.className = 'font-semibold';
               title.textContent = st === 'paused_proxy_exhausted'
                 ? 'Berhenti Aman: Proxy Habis / Terblokir'
@@ -1058,32 +914,32 @@
               haltBanner.appendChild(title);
 
               if (p.stopReason) {
-                const reason = document.createElement('div');
+                var reason = document.createElement('div');
                 reason.textContent = 'Alasan: ' + p.stopReason;
                 haltBanner.appendChild(reason);
               }
 
               if (partialKeys.length > 0) {
-                const partialInfo = partialKeys.map(function(k) {
-                  const item = p.partialPages[k] || {};
-                  const done = Array.isArray(item.completedComics) ? item.completedComics.length : 0;
-                  const tot = item.totalComics != null ? item.totalComics : '?';
+                var partialInfo = partialKeys.map(function (k) {
+                  var item = p.partialPages[k] || {};
+                  var done = Array.isArray(item.completedComics) ? item.completedComics.length : 0;
+                  var tot = item.totalComics != null ? item.totalComics : '?';
                   return 'Page ' + k + ' (' + done + '/' + tot + ' komik)';
                 }).join(', ');
-                const pLine = document.createElement('div');
+                var pLine = document.createElement('div');
                 pLine.textContent = 'Terpotong: ' + partialInfo;
                 haltBanner.appendChild(pLine);
               }
 
               if (totalFailed > 0) {
-                const fLine = document.createElement('div');
+                var fLine = document.createElement('div');
                 fLine.textContent = 'Gagal: ' + fPages + ' page, ' + fComics + ' komik, ' + fChapters + ' chapter.';
                 haltBanner.appendChild(fLine);
               }
 
               if (st === 'paused_proxy_exhausted') {
-                const hint = document.createElement('div');
-                hint.className = 'text-amber-100';
+                var hint = document.createElement('div');
+                hint.className = 'font-medium';
                 hint.textContent = 'Langkah: Ganti proxy baru di panel Proxy atau matikan proxy (Direct), lalu klik "Run Full Scraper (Resume)".';
                 haltBanner.appendChild(hint);
               }
@@ -1095,14 +951,14 @@
           if (branchesList) {
             branchesList.textContent = '';
             if (p.branches && typeof p.branches === 'object') {
-              Object.keys(p.branches).sort().forEach(function(bId) {
-                const b = p.branches[bId] || {};
-                const row = document.createElement('div');
-                row.className = 'text-[11px] font-mono text-gray-300 bg-dark-400/60 px-2 py-1 rounded flex justify-between gap-2';
-                const left = document.createElement('span');
+              Object.keys(p.branches).sort().forEach(function (bId) {
+                var b = p.branches[bId] || {};
+                var row = document.createElement('div');
+                row.className = 'text-[11px] font-mono text-primary bg-subtle px-2.5 py-1.5 rounded-lg flex justify-between gap-2';
+                var left = document.createElement('span');
                 left.textContent = '[B' + bId + '] ' + (b.status || '-') + (b.lastPage ? (' p' + b.lastPage) : '');
-                const right = document.createElement('span');
-                right.className = 'text-gray-400 truncate';
+                var right = document.createElement('span');
+                right.className = 'text-muted truncate';
                 right.textContent = (b.comicsDone || 0) + 'k • ' + (b.proxy || 'direct');
                 row.appendChild(left);
                 row.appendChild(right);
@@ -1113,86 +969,85 @@
         } else {
           pageEl.textContent = 'No progress';
           statusEl.textContent = 'Not started (' + source + ')';
-          statusEl.className = 'text-gray-400';
+          statusEl.className = 'text-muted';
           timeEl.textContent = '-';
           if (haltBanner) haltBanner.classList.add('hidden');
           if (branchesList) branchesList.textContent = '';
           if (retryForm) retryForm.classList.add('hidden');
         }
       })
-      .catch(() => {
-        document.getElementById('progress-page').textContent = 'Error';
+      .catch(function () {
+        var pageEl = document.getElementById('progress-page');
+        if (pageEl) pageEl.textContent = 'Error';
       });
   }
-  
+
   if (sourceSelect) {
     sourceSelect.addEventListener('change', syncSource);
   }
 
-  const autoScrollCheckbox = document.getElementById('auto-scroll');
-  const outputConsole = document.getElementById('output-console');
-  const outputCounter = document.getElementById('output-counter');
+  var autoScrollCheckbox = document.getElementById('auto-scroll');
+  var outputConsole = document.getElementById('output-console');
+  var outputCounter = document.getElementById('output-counter');
 
   if (autoScrollCheckbox && outputConsole) {
-    autoScrollCheckbox.addEventListener('change', function() {
+    autoScrollCheckbox.addEventListener('change', function () {
       outputConsole.src = this.checked
         ? '/admin/scraper/console'
         : '/admin/scraper/console?autoscroll=0';
     });
   }
 
-  window.addEventListener('message', function(e) {
+  window.addEventListener('message', function (e) {
     if (e.origin !== window.location.origin) return;
     if (e.data && e.data.type === 'scraper-console-lines' && outputCounter) {
       outputCounter.textContent = '(' + e.data.count + ' lines)';
     }
   });
-  
-  // Load on page load (restore selected source from URL query or localStorage)
+
   restoreSelectedSource();
   syncSource();
-  
-  // Refresh every 5 seconds
   setInterval(loadProgress, 5000);
 })();
 </script>
 
+<!-- Script 2: Periodic Auto-Scraper Schedule -->
 <script>
-(function() {
-  const form = document.getElementById('periodic-schedule-form');
-  const typeSelect = document.getElementById('schedule-type');
-  const feedbackEl = document.getElementById('schedule-feedback');
-  const toggleBtn = document.getElementById('schedule-toggle-btn');
-  const runNowBtn = document.getElementById('schedule-run-now-btn');
-  const badgeEl = document.getElementById('schedule-status-badge');
-  const descEl = document.getElementById('schedule-description');
-  const nextRunEl = document.getElementById('schedule-next-run');
-  const enabledCb = document.getElementById('schedule-enabled');
-  const historyBody = document.getElementById('schedule-history-body');
+(function () {
+  var form = document.getElementById('periodic-schedule-form');
+  var typeSelect = document.getElementById('schedule-type');
+  var feedbackEl = document.getElementById('schedule-feedback');
+  var toggleBtn = document.getElementById('schedule-toggle-btn');
+  var runNowBtn = document.getElementById('schedule-run-now-btn');
+  var badgeEl = document.getElementById('schedule-status-badge');
+  var descEl = document.getElementById('schedule-description');
+  var nextRunEl = document.getElementById('schedule-next-run');
+  var enabledCb = document.getElementById('schedule-enabled');
+  var historyBody = document.getElementById('schedule-history-body');
 
   function showFeedback(message, isError) {
     if (!feedbackEl) return;
     feedbackEl.textContent = message;
-    feedbackEl.className = 'mt-4 p-3 rounded-lg text-sm border ' + (
+    feedbackEl.className = 'p-3 rounded-xl text-sm border ' + (
       isError
-        ? 'bg-red-900/40 border-red-500/40 text-red-300'
-        : 'bg-emerald-900/40 border-emerald-500/40 text-emerald-300'
+        ? 'bg-red-500/10 border-red-500/35 text-red-700 dark:text-red-300'
+        : 'bg-emerald-500/10 border-emerald-500/35 text-emerald-700 dark:text-emerald-300'
     );
   }
 
   function syncModePanels() {
     if (!typeSelect) return;
-    const active = typeSelect.value;
-    ['daily', 'every_hours', 'every_minutes', 'cron'].forEach(function(mode) {
-      const panel = document.getElementById('mode-' + mode);
+    var active = typeSelect.value;
+    ['daily', 'every_hours', 'every_minutes', 'cron'].forEach(function (mode) {
+      var panel = document.getElementById('mode-' + mode);
       if (panel) panel.classList.toggle('hidden', mode !== active);
     });
   }
 
   function renderStatus(data) {
     if (!data) return;
-    const sched = data.schedule || {};
-    const tz = sched.timezone || 'Asia/Jakarta';
+    var sched = data.schedule || {};
+    var tz = sched.timezone || 'Asia/Jakarta';
     if (descEl && data.description) descEl.textContent = data.description;
     if (nextRunEl) {
       nextRunEl.textContent = data.nextRunAt
@@ -1202,64 +1057,65 @@
     if (badgeEl) {
       if (data.killSwitchEnabled === false) {
         badgeEl.textContent = 'KILL-SWITCH OFF';
-        badgeEl.className = 'px-2.5 py-0.5 text-xs font-semibold rounded-full border bg-amber-900/40 text-amber-300 border-amber-500/40';
+        badgeEl.className = 'px-2.5 py-0.5 text-xs font-semibold rounded-full border bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/35';
       } else if (data.active) {
         badgeEl.textContent = 'ACTIVE';
-        badgeEl.className = 'px-2.5 py-0.5 text-xs font-semibold rounded-full border bg-emerald-900/40 text-emerald-300 border-emerald-500/40';
+        badgeEl.className = 'px-2.5 py-0.5 text-xs font-semibold rounded-full border bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35';
       } else {
         badgeEl.textContent = 'PAUSED';
-        badgeEl.className = 'px-2.5 py-0.5 text-xs font-semibold rounded-full border bg-dark-300 text-gray-300 border-dark-100';
+        badgeEl.className = 'px-2.5 py-0.5 text-xs font-semibold rounded-full border bg-subtle text-secondary border-subtle';
       }
     }
     if (enabledCb) enabledCb.checked = Boolean(data.enabled);
     if (toggleBtn) {
       toggleBtn.dataset.enabled = data.enabled ? 'true' : 'false';
       toggleBtn.textContent = data.enabled ? 'Nonaktifkan Jadwal' : 'Aktifkan Jadwal';
-      toggleBtn.className = 'px-4 py-2 rounded-lg text-sm font-medium transition-colors ' + (
+      toggleBtn.className = 'h-9 px-4 rounded-xl text-xs font-semibold transition-colors ' + (
         data.enabled
           ? 'bg-amber-600 hover:bg-amber-700 text-white'
           : 'bg-emerald-600 hover:bg-emerald-700 text-white'
       );
     }
     if (historyBody && Array.isArray(sched.history)) {
-      const items = sched.history.slice().reverse();
+      var items = sched.history.slice().reverse();
       historyBody.textContent = '';
       if (items.length === 0) {
-        const tr = document.createElement('tr');
-        const td = document.createElement('td');
+        var tr = document.createElement('tr');
+        var td = document.createElement('td');
         td.colSpan = 6;
-        td.className = 'py-4 text-center text-gray-500';
+        td.className = 'py-6 text-center text-muted';
         td.textContent = 'Belum ada riwayat eksekusi periodic.';
         tr.appendChild(td);
         historyBody.appendChild(tr);
       } else {
-        items.forEach(function(item) {
-          const tr = document.createElement('tr');
-          const cells = [
-            item.startedAt ? new Date(item.startedAt).toLocaleString('id-ID', { timeZone: tz }) : '-',
-            (item.trigger || 'scheduled').toUpperCase(),
-            Array.isArray(item.sources) ? item.sources.join(', ') : '-',
-            (item.durationMs ? Math.round(item.durationMs / 1000) : 0) + 's'
+        items.forEach(function (item) {
+          var tr = document.createElement('tr');
+          tr.className = 'hover:bg-subtle/40 transition-colors';
+          var cells = [
+            { text: item.startedAt ? new Date(item.startedAt).toLocaleString('id-ID', { timeZone: tz }) : '-', cls: 'px-3 py-2.5 whitespace-nowrap font-mono tabular-nums' },
+            { text: (item.trigger || 'scheduled').toUpperCase(), cls: 'px-3 py-2.5 uppercase' },
+            { text: Array.isArray(item.sources) ? item.sources.join(', ') : '-', cls: 'px-3 py-2.5' },
+            { text: (item.durationMs ? Math.round(item.durationMs / 1000) : 0) + 's', cls: 'px-3 py-2.5 whitespace-nowrap font-mono tabular-nums' }
           ];
-          cells.forEach(function(text) {
-            const td = document.createElement('td');
-            td.className = 'py-2 pr-4 whitespace-nowrap';
-            td.textContent = text;
+          cells.forEach(function (c) {
+            var td = document.createElement('td');
+            td.className = c.cls;
+            td.textContent = c.text;
             tr.appendChild(td);
           });
-          const statusTd = document.createElement('td');
-          statusTd.className = 'py-2 pr-4';
-          const badge = document.createElement('span');
-          const cls = item.status === 'completed' ? 'bg-emerald-900/50 text-emerald-300' :
-            (item.status === 'timeout' ? 'bg-amber-900/50 text-amber-300' :
-            (item.status === 'skipped' ? 'bg-dark-200 text-gray-300' : 'bg-red-900/50 text-red-300'));
+          var statusTd = document.createElement('td');
+          statusTd.className = 'px-3 py-2.5';
+          var badge = document.createElement('span');
+          var cls = item.status === 'completed' ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' :
+            (item.status === 'timeout' ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300' :
+            (item.status === 'skipped' ? 'bg-subtle text-secondary' : 'bg-red-500/15 text-red-700 dark:text-red-300'));
           badge.className = 'px-2 py-0.5 rounded uppercase text-[10px] font-semibold ' + cls;
           badge.textContent = item.status || 'unknown';
           statusTd.appendChild(badge);
           tr.appendChild(statusTd);
 
-          const summaryTd = document.createElement('td');
-          summaryTd.className = 'py-2 text-gray-400';
+          var summaryTd = document.createElement('td');
+          summaryTd.className = 'px-3 py-2.5 text-muted';
           summaryTd.textContent = item.summary || '-';
           tr.appendChild(summaryTd);
           historyBody.appendChild(tr);
@@ -1274,10 +1130,10 @@
   }
 
   if (form) {
-    form.addEventListener('submit', async function(e) {
+    form.addEventListener('submit', async function (e) {
       e.preventDefault();
-      const sources = Array.from(document.querySelectorAll('.schedule-source-cb:checked')).map(cb => cb.value);
-      const payload = {
+      var sources = Array.from(document.querySelectorAll('.schedule-source-cb:checked')).map(function (cb) { return cb.value; });
+      var payload = {
         enabled: Boolean(enabledCb && enabledCb.checked),
         timezone: document.getElementById('schedule-timezone').value,
         scheduleType: typeSelect.value,
@@ -1289,7 +1145,7 @@
           cronExpression: document.getElementById('schedule-cron-expression').value
         },
         scraperOptions: {
-          sources,
+          sources: sources,
           pages: parseInt(document.getElementById('schedule-pages').value, 10),
           limit: parseInt(document.getElementById('schedule-limit').value, 10),
           timeoutMinutes: parseInt(document.getElementById('schedule-timeout').value, 10),
@@ -1303,13 +1159,13 @@
       };
 
       try {
-        const res = await fetch('/api/admin/scraper/schedule', {
+        var res = await fetch('/api/admin/scraper/schedule', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
           credentials: 'same-origin',
           body: JSON.stringify(payload)
         });
-        const data = await res.json();
+        var data = await res.json();
         if (!res.ok || !data.success) {
           showFeedback(data.error || 'Gagal menyimpan jadwal', true);
           return;
@@ -1323,16 +1179,16 @@
   }
 
   if (toggleBtn) {
-    toggleBtn.addEventListener('click', async function() {
-      const nextEnabled = this.dataset.enabled !== 'true';
+    toggleBtn.addEventListener('click', async function () {
+      var nextEnabled = this.dataset.enabled !== 'true';
       try {
-        const res = await fetch('/api/admin/scraper/schedule/toggle', {
+        var res = await fetch('/api/admin/scraper/schedule/toggle', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
           credentials: 'same-origin',
           body: JSON.stringify({ enabled: nextEnabled })
         });
-        const data = await res.json();
+        var data = await res.json();
         if (!res.ok || !data.success) {
           showFeedback(data.error || 'Gagal mengubah status jadwal', true);
           return;
@@ -1346,15 +1202,15 @@
   }
 
   if (runNowBtn) {
-    runNowBtn.addEventListener('click', async function() {
+    runNowBtn.addEventListener('click', async function () {
       if (!confirm('Jalankan periodic scraper sekarang menggunakan konfigurasi jadwal saat ini?')) return;
       try {
-        const res = await fetch('/api/admin/scraper/schedule/run-now', {
+        var res = await fetch('/api/admin/scraper/schedule/run-now', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
           credentials: 'same-origin'
         });
-        const data = await res.json();
+        var data = await res.json();
         if (!res.ok || !data.success) {
           showFeedback(data.error || 'Gagal menjalankan periodic scraper', true);
           return;
@@ -1368,32 +1224,33 @@
 })();
 </script>
 
+<!-- Script 3: Proxy Pool Management -->
 <script>
-(function() {
-  const form = document.getElementById('proxy-config-form');
-  const enabledCb = document.getElementById('proxy-enabled');
-  const modeSelect = document.getElementById('proxy-assignment-mode');
-  const modeHelp = document.getElementById('proxy-mode-help');
-  const bppWrap = document.getElementById('proxy-branches-per-proxy-wrap');
-  const bppInput = document.getElementById('proxy-branches-per-proxy');
-  const protoSelect = document.getElementById('proxy-default-protocol');
-  const maxFailInput = document.getElementById('proxy-max-failures');
-  const cooldownInput = document.getElementById('proxy-cooldown-minutes');
-  const wsUrlInput = document.getElementById('proxy-webshare-url');
-  const wsSavedHint = document.getElementById('proxy-webshare-saved-hint');
-  const syncWsBtn = document.getElementById('proxy-sync-webshare-btn');
-  const textarea = document.getElementById('proxy-list-textarea');
-  const replaceCb = document.getElementById('proxy-replace-list');
-  const testBtn = document.getElementById('proxy-test-btn');
-  const removeDeadBtn = document.getElementById('proxy-remove-dead-btn');
-  const feedbackEl = document.getElementById('proxy-feedback');
-  const healthBadge = document.getElementById('proxy-health-badge');
-  const fullSummary = document.getElementById('full-proxy-summary');
-  const totalCountEl = document.getElementById('proxy-total-count');
-  const tableBody = document.getElementById('proxy-table-body');
-  const sourceSelect = document.getElementById('scraper-source-select');
+(function () {
+  var form = document.getElementById('proxy-config-form');
+  var enabledCb = document.getElementById('proxy-enabled');
+  var modeSelect = document.getElementById('proxy-assignment-mode');
+  var modeHelp = document.getElementById('proxy-mode-help');
+  var bppWrap = document.getElementById('proxy-branches-per-proxy-wrap');
+  var bppInput = document.getElementById('proxy-branches-per-proxy');
+  var protoSelect = document.getElementById('proxy-default-protocol');
+  var maxFailInput = document.getElementById('proxy-max-failures');
+  var cooldownInput = document.getElementById('proxy-cooldown-minutes');
+  var wsUrlInput = document.getElementById('proxy-webshare-url');
+  var wsSavedHint = document.getElementById('proxy-webshare-saved-hint');
+  var syncWsBtn = document.getElementById('proxy-sync-webshare-btn');
+  var textarea = document.getElementById('proxy-list-textarea');
+  var replaceCb = document.getElementById('proxy-replace-list');
+  var testBtn = document.getElementById('proxy-test-btn');
+  var removeDeadBtn = document.getElementById('proxy-remove-dead-btn');
+  var feedbackEl = document.getElementById('proxy-feedback');
+  var healthBadge = document.getElementById('proxy-health-badge');
+  var fullSummary = document.getElementById('full-proxy-summary');
+  var totalCountEl = document.getElementById('proxy-total-count');
+  var tableBody = document.getElementById('proxy-table-body');
+  var sourceSelect = document.getElementById('scraper-source-select');
 
-  const MODE_DESCRIPTIONS = {
+  var MODE_DESCRIPTIONS = {
     off: 'Semua cabang memakai koneksi langsung (Direct IP server) tanpa proxy.',
     per_branch: 'Setiap cabang mendapat 1 proxy unik. Paling aman dari rate limit, tetapi jumlah proxy aktif harus >= jumlah cabang.',
     shared_group: 'Beberapa cabang berbagi 1 proxy sesuai nilai "Cabang per Proxy" di bawah. Cocok bila proxy sehat terbatas.',
@@ -1404,23 +1261,23 @@
   function showProxyFeedback(message, isError) {
     if (!feedbackEl) return;
     feedbackEl.textContent = message;
-    feedbackEl.className = 'mt-4 p-3 rounded-lg text-sm border ' + (
+    feedbackEl.className = 'p-3 rounded-xl text-sm border ' + (
       isError
-        ? 'bg-red-900/40 border-red-500/40 text-red-300'
-        : 'bg-emerald-900/40 border-emerald-500/40 text-emerald-300'
+        ? 'bg-red-500/10 border-red-500/35 text-red-700 dark:text-red-300'
+        : 'bg-emerald-500/10 border-emerald-500/35 text-emerald-700 dark:text-emerald-300'
     );
   }
 
   function syncModeUi() {
     if (!modeSelect) return;
-    const mode = modeSelect.value;
+    var mode = modeSelect.value;
     if (modeHelp) modeHelp.textContent = MODE_DESCRIPTIONS[mode] || '';
     if (bppWrap) bppWrap.classList.toggle('hidden', mode !== 'shared_group');
   }
 
   function renderProxyConfig(cfg) {
     if (!cfg) return;
-    const sum = cfg.summary || { total: 0, enabledCount: 0, healthyCount: 0 };
+    var sum = cfg.summary || { total: 0, enabledCount: 0, healthyCount: 0 };
     if (enabledCb) enabledCb.checked = Boolean(cfg.enabled);
     if (modeSelect) modeSelect.value = cfg.assignmentMode || 'off';
     if (bppInput) bppInput.value = cfg.branchesPerProxy || 2;
@@ -1438,15 +1295,15 @@
       }
     }
 
-    const isActive = Boolean(cfg.enabled && cfg.assignmentMode && cfg.assignmentMode !== 'off');
+    var isActive = Boolean(cfg.enabled && cfg.assignmentMode && cfg.assignmentMode !== 'off');
     if (healthBadge) {
       healthBadge.textContent = isActive
         ? ('ON • ' + sum.healthyCount + '/' + sum.total + ' OK')
         : 'OFF (Direct)';
       healthBadge.className = 'px-2.5 py-0.5 text-xs font-semibold rounded-full border ' + (
         isActive
-          ? 'bg-emerald-900/40 text-emerald-300 border-emerald-500/40'
-          : 'bg-dark-300 text-gray-300 border-dark-100'
+          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35'
+          : 'bg-subtle text-secondary border-subtle'
       );
     }
 
@@ -1454,63 +1311,66 @@
       fullSummary.textContent = isActive
         ? ('Proxy: ON (' + cfg.assignmentMode + ' • ' + sum.enabledCount + ')')
         : 'Proxy: OFF (Direct)';
-      fullSummary.className = 'text-[11px] px-2 py-0.5 rounded-full border ' + (
+      fullSummary.className = 'text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ' + (
         isActive
-          ? 'bg-emerald-900/40 text-emerald-300 border-emerald-500/40'
-          : 'bg-dark-400 text-gray-400 border-dark-100'
+          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35'
+          : 'bg-subtle text-secondary border-subtle'
       );
     }
 
     if (tableBody) {
       tableBody.textContent = '';
-      const list = Array.isArray(cfg.proxies) ? cfg.proxies : [];
+      var list = Array.isArray(cfg.proxies) ? cfg.proxies : [];
       if (list.length === 0) {
-        const tr = document.createElement('tr');
-        const td = document.createElement('td');
+        var tr = document.createElement('tr');
+        var td = document.createElement('td');
         td.colSpan = 6;
-        td.className = 'py-4 text-center text-gray-500';
+        td.className = 'py-6 text-center text-muted';
         td.textContent = 'Belum ada proxy tersimpan. Gunakan Sync dari Webshare atau tempel daftar proxy di atas.';
         tr.appendChild(td);
         tableBody.appendChild(tr);
       } else {
-        list.forEach(function(px) {
-          const tr = document.createElement('tr');
-          const tdUrl = document.createElement('td');
-          tdUrl.className = 'py-2 pr-4 font-mono whitespace-nowrap';
+        list.forEach(function (px) {
+          var tr = document.createElement('tr');
+          tr.className = 'hover:bg-subtle/40 transition-colors';
+
+          var tdUrl = document.createElement('td');
+          tdUrl.className = 'px-3 py-2.5 font-mono text-primary whitespace-nowrap';
           tdUrl.textContent = px.maskedUrl || '-';
           tr.appendChild(tdUrl);
 
-          const tdSrc = document.createElement('td');
-          tdSrc.className = 'py-2 pr-4 uppercase';
+          var tdSrc = document.createElement('td');
+          tdSrc.className = 'px-3 py-2.5 uppercase';
           tdSrc.textContent = px.source || 'manual';
           tr.appendChild(tdSrc);
 
-          const tdSt = document.createElement('td');
-          tdSt.className = 'py-2 pr-4';
-          const badge = document.createElement('span');
-          const st = px.lastStatus || 'untested';
-          const cls = st === 'ok' ? 'bg-emerald-900/50 text-emerald-300' :
-            (st === 'blocked' ? 'bg-amber-900/50 text-amber-300' :
-            (st === 'dead' ? 'bg-red-900/50 text-red-300' : 'bg-dark-200 text-gray-300'));
+          var tdSt = document.createElement('td');
+          tdSt.className = 'px-3 py-2.5';
+          var badge = document.createElement('span');
+          var st = px.lastStatus || 'untested';
+          var cls = st === 'ok' ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' :
+            (st === 'blocked' ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300' :
+            (st === 'dead' ? 'bg-red-500/15 text-red-700 dark:text-red-300' : 'bg-subtle text-secondary'));
           badge.className = 'px-2 py-0.5 rounded uppercase text-[10px] font-semibold ' + cls;
           badge.textContent = st;
           tdSt.appendChild(badge);
           tr.appendChild(tdSt);
 
-          const tdLat = document.createElement('td');
-          tdLat.className = 'py-2 pr-4 whitespace-nowrap';
+          var tdLat = document.createElement('td');
+          tdLat.className = 'px-3 py-2.5 whitespace-nowrap font-mono tabular-nums';
           tdLat.textContent = px.latencyMs != null ? (px.latencyMs + ' ms') : '-';
           tr.appendChild(tdLat);
 
-          const tdErr = document.createElement('td');
-          tdErr.className = 'py-2 pr-4 text-gray-400';
+          var tdErr = document.createElement('td');
+          tdErr.className = 'px-3 py-2.5 text-muted';
           tdErr.textContent = px.lastError || '-';
           tr.appendChild(tdErr);
 
-          const tdAct = document.createElement('td');
-          const delBtn = document.createElement('button');
+          var tdAct = document.createElement('td');
+          tdAct.className = 'px-3 py-2.5 text-right';
+          var delBtn = document.createElement('button');
           delBtn.type = 'button';
-          delBtn.className = 'proxy-delete-btn text-red-400 hover:text-red-300';
+          delBtn.className = 'proxy-delete-btn text-red-500 dark:text-red-400 hover:underline font-medium';
           delBtn.dataset.proxyId = px.id;
           delBtn.textContent = 'Hapus';
           tdAct.appendChild(delBtn);
@@ -1530,9 +1390,9 @@
   }
 
   if (form) {
-    form.addEventListener('submit', async function(e) {
+    form.addEventListener('submit', async function (e) {
       e.preventDefault();
-      const payload = {
+      var payload = {
         enabled: Boolean(enabledCb && enabledCb.checked),
         assignmentMode: modeSelect ? modeSelect.value : 'off',
         branchesPerProxy: parseInt(bppInput ? bppInput.value : '2', 10),
@@ -1545,13 +1405,13 @@
       };
 
       try {
-        const res = await fetch('/api/admin/scraper/proxies', {
+        var res = await fetch('/api/admin/scraper/proxies', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
           credentials: 'same-origin',
           body: JSON.stringify(payload)
         });
-        const data = await res.json();
+        var data = await res.json();
         if (!res.ok || !data.success) {
           showProxyFeedback(data.error || 'Gagal menyimpan pengaturan proxy', true);
           return;
@@ -1567,10 +1427,10 @@
   }
 
   if (syncWsBtn) {
-    syncWsBtn.addEventListener('click', async function() {
+    syncWsBtn.addEventListener('click', async function () {
       syncWsBtn.disabled = true;
       try {
-        const res = await fetch('/api/admin/scraper/proxies/sync-webshare', {
+        var res = await fetch('/api/admin/scraper/proxies/sync-webshare', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
           credentials: 'same-origin',
@@ -1580,7 +1440,7 @@
             replaceProxies: true
           })
         });
-        const data = await res.json();
+        var data = await res.json();
         if (!res.ok || !data.success) {
           showProxyFeedback(data.error || 'Gagal sync dari Webshare', true);
           return;
@@ -1597,17 +1457,17 @@
   }
 
   if (testBtn) {
-    testBtn.addEventListener('click', async function() {
+    testBtn.addEventListener('click', async function () {
       testBtn.disabled = true;
       showProxyFeedback('Sedang menguji semua proxy...', false);
       try {
-        const res = await fetch('/api/admin/scraper/proxies/test', {
+        var res = await fetch('/api/admin/scraper/proxies/test', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
           credentials: 'same-origin',
           body: JSON.stringify({ source: sourceSelect ? sourceSelect.value : 'shinigami' })
         });
-        const data = await res.json();
+        var data = await res.json();
         if (!res.ok || !data.success) {
           showProxyFeedback(data.error || 'Gagal menguji proxy', true);
           return;
@@ -1623,16 +1483,16 @@
   }
 
   if (removeDeadBtn) {
-    removeDeadBtn.addEventListener('click', async function() {
+    removeDeadBtn.addEventListener('click', async function () {
       if (!confirm('Hapus semua proxy berstatus DEAD dari daftar?')) return;
       try {
-        const res = await fetch('/api/admin/scraper/proxies', {
+        var res = await fetch('/api/admin/scraper/proxies', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
           credentials: 'same-origin',
           body: JSON.stringify({ removeDeadProxies: true })
         });
-        const data = await res.json();
+        var data = await res.json();
         if (!res.ok || !data.success) {
           showProxyFeedback(data.error || 'Gagal menghapus proxy mati', true);
           return;
@@ -1646,19 +1506,19 @@
   }
 
   if (tableBody) {
-    tableBody.addEventListener('click', async function(e) {
-      const btn = e.target.closest('.proxy-delete-btn');
+    tableBody.addEventListener('click', async function (e) {
+      var btn = e.target.closest('.proxy-delete-btn');
       if (!btn) return;
-      const proxyId = btn.dataset.proxyId;
+      var proxyId = btn.dataset.proxyId;
       if (!proxyId || !confirm('Hapus proxy ini dari daftar?')) return;
       try {
-        const res = await fetch('/api/admin/scraper/proxies', {
+        var res = await fetch('/api/admin/scraper/proxies', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
           credentials: 'same-origin',
           body: JSON.stringify({ removeProxyIds: [proxyId] })
         });
-        const data = await res.json();
+        var data = await res.json();
         if (!res.ok || !data.success) {
           showProxyFeedback(data.error || 'Gagal menghapus proxy', true);
           return;
