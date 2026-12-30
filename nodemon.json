@@ -1,0 +1,13 @@
+{
+  "ignore": [
+    "logs/*",
+    "scraper/*.json",
+    "scraper/*.tmp",
+    "scraper/logs/*",
+    "public/*",
+    "docs/*",
+    "tests/*",
+    "*.log"
+  ],
+  "ext": "js,mjs,cjs,ejs"
+}

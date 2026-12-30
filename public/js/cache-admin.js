@@ -6,7 +6,6 @@
 // ─── Config ──────────────────────────────────────────
 var CACHE_INTERVAL = 5000;
 var MAX_KEYS  = { hot: 30, warm: 100, cold: 100 };
-var TIER_COLORS = { hot: '#f87171', warm: '#facc15', cold: '#60a5fa' };
 
 // ─── State ───────────────────────────────────────────
 var autoRefresh  = true;
@@ -20,7 +19,7 @@ function setToggleUI(on) {
   var track  = document.getElementById('toggleTrack');
   var thumb  = document.getElementById('toggleThumb');
   var status = document.getElementById('autoRefreshStatus');
-  if (track)  track.style.background = on ? '#0d87ff' : '#1e293b';
+  if (track)  track.style.background = on ? 'var(--accent)' : 'var(--border-strong)';
   if (thumb)  thumb.style.transform  = on ? 'translateX(20px)' : 'translateX(0px)';
   if (status) status.textContent = on ? 'Auto-refresh ON (5s)' : 'Auto-refresh OFF';
 }
@@ -54,13 +53,13 @@ async function refreshStats() {
 function applyStats(d) {
   // Overview cards
   setText('stat-totalKeys',   d.overall.totalKeys);
-  setText('stat-totalHits',   d.overall.totalHits.toLocaleString());
-  setText('stat-totalMisses', d.overall.totalMisses.toLocaleString());
+  setText('stat-totalHits',   d.overall.totalHits.toLocaleString('id-ID'));
+  setText('stat-totalMisses', d.overall.totalMisses.toLocaleString('id-ID'));
   var hitEl = document.getElementById('stat-hitRate');
   if (hitEl) {
     hitEl.textContent = d.overall.hitRate;
     var p = parseFloat(d.overall.hitRate);
-    hitEl.style.color = p >= 70 ? '#4ade80' : p >= 40 ? '#facc15' : '#f87171';
+    hitEl.style.color = p >= 70 ? '#10b981' : (p >= 40 ? '#d97706' : '#ef4444');
   }
 
   // Memory section
@@ -69,12 +68,14 @@ function applyStats(d) {
     setText('mem-heapTotal', d.memory.heapTotal + ' MB');
     setText('mem-rss',       d.memory.rss       + ' MB');
     setText('mem-external',  d.memory.external  + ' MB');
-    var pct = Math.min(Math.round((d.memory.heapUsed / d.memory.heapTotal) * 100), 100);
+    var pct = d.memory.heapTotal > 0
+      ? Math.min(Math.round((d.memory.heapUsed / d.memory.heapTotal) * 100), 100)
+      : 0;
     setText('mem-pct', pct + '%');
     var bar = document.getElementById('mem-bar');
     if (bar) {
       bar.style.width           = pct + '%';
-      bar.style.backgroundColor = pct > 80 ? '#ef4444' : pct > 60 ? '#f59e0b' : '#0d87ff';
+      bar.style.backgroundColor = pct > 80 ? '#ef4444' : (pct > 60 ? '#f59e0b' : 'var(--accent)');
     }
   }
 
@@ -87,8 +88,8 @@ function applyStats(d) {
     var fillPct = Math.min(Math.round((td.keys / max) * 100), 100);
 
     setText(t + '-keys',    td.keys + ' / ' + max);
-    setText(t + '-hits',    td.hits.toLocaleString());
-    setText(t + '-misses',  td.misses.toLocaleString());
+    setText(t + '-hits',    td.hits.toLocaleString('id-ID'));
+    setText(t + '-misses',  td.misses.toLocaleString('id-ID'));
     setText(t + '-rate',    rate + '%');
     setText(t + '-fillpct', fillPct + '%');
 
@@ -98,7 +99,7 @@ function applyStats(d) {
     var fBar = document.getElementById(t + '-fillbar');
     if (fBar) {
       fBar.style.width           = fillPct + '%';
-      fBar.style.backgroundColor = fillPct > 80 ? '#ef4444' : fillPct > 50 ? '#f59e0b' : '#0d87ff';
+      fBar.style.backgroundColor = fillPct > 80 ? '#ef4444' : (fillPct > 50 ? '#f59e0b' : 'var(--accent)');
     }
   });
 
@@ -111,7 +112,7 @@ function applyStats(d) {
     if (keysVisible[t]) renderKeys(t);
   });
 
-  setText('lastUpdated', new Date().toLocaleTimeString());
+  setText('lastUpdated', new Date().toLocaleTimeString('id-ID'));
 }
 
 // ─── Health Badge ────────────────────────────────────
@@ -119,14 +120,18 @@ function updateHealthBadge(status) {
   var badge = document.getElementById('healthBadge');
   if (!badge) return;
   var map = {
-    healthy:  { cls: 'bg-green-500/20 text-green-400 border-green-500/30',    dot: 'bg-green-400'  },
-    warning:  { cls: 'bg-yellow-500/20 text-yellow-400 border-yellow-500/30', dot: 'bg-yellow-400' },
-    critical: { cls: 'bg-red-500/20 text-red-400 border-red-500/30',          dot: 'bg-red-400'    }
+    healthy:  { cls: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35', dot: 'bg-emerald-500' },
+    warning:  { cls: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/35',         dot: 'bg-amber-500' },
+    critical: { cls: 'bg-red-500/15 text-red-700 dark:text-red-300 border-red-500/35',                 dot: 'bg-red-500' }
   };
   var s = map[status] || map.healthy;
   var label = status.charAt(0).toUpperCase() + status.slice(1);
   badge.className = 'px-3 py-1 rounded-full text-xs font-semibold border ' + s.cls;
-  badge.innerHTML = '<span class="inline-block w-2 h-2 rounded-full mr-1 pulse-dot ' + s.dot + '"></span>' + label;
+  badge.textContent = '';
+  var dot = document.createElement('span');
+  dot.className = 'inline-block w-2 h-2 rounded-full mr-1.5 pulse-dot ' + s.dot;
+  badge.appendChild(dot);
+  badge.appendChild(document.createTextNode(label));
 }
 
 // ─── Key List Toggle ─────────────────────────────────
@@ -148,14 +153,21 @@ function renderKeys(tier) {
   var list = document.getElementById('keys-' + tier);
   var keys = tierKeys[tier] || [];
   if (!list) return;
+  list.textContent = '';
   if (keys.length === 0) {
-    list.innerHTML = '<li class="text-xs text-gray-600 italic px-1">No keys cached</li>';
+    var empty = document.createElement('li');
+    empty.className = 'text-xs text-muted italic px-1';
+    empty.textContent = 'No keys cached';
+    list.appendChild(empty);
     return;
   }
-  list.innerHTML = keys.map(function (k) {
-    var safe = k.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-    return '<li title="' + safe + '" class="text-xs text-gray-400 font-mono px-2 py-0.5 bg-dark-300 rounded truncate">' + safe + '</li>';
-  }).join('');
+  keys.forEach(function (k) {
+    var li = document.createElement('li');
+    li.title = k;
+    li.className = 'text-xs text-secondary font-mono px-2 py-0.5 bg-subtle rounded truncate';
+    li.textContent = k;
+    list.appendChild(li);
+  });
 }
 
 // ─── Clear Tier ──────────────────────────────────────
@@ -234,9 +246,9 @@ async function flushAll() {
 // ─── Toast (cache-specific, doesn't conflict with layout's showToast) ───
 function showCacheToast(type, title, msg) {
   var map = {
-    success: { border: 'border-green-500/40', text: 'text-green-400',  d: 'M5 13l4 4L19 7' },
-    error:   { border: 'border-red-500/40',   text: 'text-red-400',    d: 'M6 18L18 6M6 6l12 12' },
-    warning: { border: 'border-yellow-500/40',text: 'text-yellow-400', d: 'M12 9v2m0 4h.01M12 5a7 7 0 100 14A7 7 0 0012 5z' }
+    success: { border: 'border-l-emerald-500', text: 'text-emerald-600 dark:text-emerald-400', d: 'M5 13l4 4L19 7' },
+    error:   { border: 'border-l-red-500',     text: 'text-red-600 dark:text-red-400',         d: 'M6 18L18 6M6 6l12 12' },
+    warning: { border: 'border-l-amber-500',   text: 'text-amber-600 dark:text-amber-400',     d: 'M12 9v2m0 4h.01M12 5a7 7 0 100 14A7 7 0 0012 5z' }
   };
   var s = map[type] || map.error;
   var inner = document.getElementById('toastInner');
@@ -246,7 +258,7 @@ function showCacheToast(type, title, msg) {
   var toast = document.getElementById('toast');
   if (!inner || !toast) return;
 
-  inner.className = 'flex items-start gap-3 p-4 rounded-xl shadow-2xl border bg-dark-200 ' + s.border;
+  inner.className = 'glass-surface-strong flex items-start gap-3 p-4 rounded-2xl border-l-4 ' + s.border;
   icon.className  = 'w-5 h-5 flex-shrink-0 mt-0.5 ' + s.text;
   icon.innerHTML  = '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="' + s.d + '"/>';
   te.className    = 'text-sm font-semibold ' + s.text;

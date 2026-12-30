@@ -1,234 +1,243 @@
-<%# Admin Users Management Page %>
+<%# Admin Users Management Page (Cobalt Glass Editorial) %>
+<%
+  const safeUsers = (typeof users !== 'undefined' && Array.isArray(users)) ? users : [];
+  const safeSearch = typeof search !== 'undefined' && search ? search : '';
+  const safePagination = (typeof pagination !== 'undefined' && pagination) ? pagination : { current: 1, total: 1, hasNext: false, hasPrev: false };
+  const safeTotalUsers = typeof totalUsers !== 'undefined' ? totalUsers : safeUsers.length;
+  const adminCount = safeUsers.filter(function (u) { return u.role === 'admin'; }).length;
+  const activeCount = safeUsers.filter(function (u) { return u.isActive !== false; }).length;
+  const disabledCount = safeUsers.filter(function (u) { return u.isActive === false; }).length;
+%>
 
-<!-- Header -->
-<div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
-  <div>
-    <h2 class="text-2xl font-bold text-white">User Management</h2>
-    <p class="text-gray-400 text-sm mt-1">Manage user accounts, roles, and permissions</p>
-  </div>
-  
-  <!-- Search -->
-  <form action="/admin/users" method="GET" class="flex gap-2">
-    <input 
-      type="text" 
-      name="search" 
-      value="<%= search %>" 
-      placeholder="Search users..."
-      class="px-4 py-2 bg-dark-300 border border-dark-100 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-neon-600 w-64"
-    >
-    <button type="submit" class="px-4 py-2 bg-neon-600 hover:bg-neon-700 text-white rounded-lg transition-colors">
-      Search
-    </button>
-    <% if (search) { %>
-    <a href="/admin/users" class="px-4 py-2 bg-dark-300 hover:bg-dark-200 text-gray-300 rounded-lg transition-colors">
-      Clear
-    </a>
-    <% } %>
-  </form>
-</div>
+<div class="space-y-6">
+  <!-- Header & Search -->
+  <div class="flex flex-col md:flex-row md:items-end justify-between gap-4">
+    <div>
+      <h2 class="font-display text-2xl sm:text-3xl font-extrabold text-primary">Manajemen Pengguna</h2>
+      <p class="text-secondary text-sm mt-1">Kelola akun pengguna, hak akses role, reset password, dan status aktif.</p>
+    </div>
 
-<!-- Stats Bar -->
-<div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-  <div class="bg-dark-300 rounded-lg p-4 text-center">
-    <p class="text-2xl font-bold text-white"><%= totalUsers %></p>
-    <p class="text-sm text-gray-400">Total Users</p>
+    <form action="/admin/users" method="GET" class="flex flex-wrap items-center gap-2">
+      <div class="relative flex-1 sm:flex-initial">
+        <input
+          type="text"
+          name="search"
+          value="<%= safeSearch %>"
+          placeholder="Cari username atau email..."
+          aria-label="Cari pengguna"
+          class="input-glass w-full sm:w-64 h-10 pl-9 pr-3 rounded-xl text-sm"
+        >
+        <svg class="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+        </svg>
+      </div>
+      <button type="submit" class="btn-primary h-10 px-4 rounded-xl text-sm">Cari</button>
+      <% if (safeSearch) { %>
+        <a href="/admin/users" class="btn-glass h-10 px-4 rounded-xl text-sm">Reset</a>
+      <% } %>
+    </form>
   </div>
-  <div class="bg-dark-300 rounded-lg p-4 text-center">
-    <p class="text-2xl font-bold text-neon-400"><%= users.filter(u => u.role === 'admin').length %></p>
-    <p class="text-sm text-gray-400">Admins</p>
-  </div>
-  <div class="bg-dark-300 rounded-lg p-4 text-center">
-    <p class="text-2xl font-bold text-green-400"><%= users.filter(u => u.isActive !== false).length %></p>
-    <p class="text-sm text-gray-400">Active</p>
-  </div>
-  <div class="bg-dark-300 rounded-lg p-4 text-center">
-    <p class="text-2xl font-bold text-red-400"><%= users.filter(u => u.isActive === false).length %></p>
-    <p class="text-sm text-gray-400">Disabled</p>
-  </div>
-</div>
 
-<!-- Users Table -->
-<div class="card rounded-xl overflow-hidden">
-  <div class="overflow-x-auto">
-    <table class="w-full">
-      <thead class="bg-dark-300">
-        <tr>
-          <th class="px-6 py-4 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">User</th>
-          <th class="px-6 py-4 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">Email</th>
-          <th class="px-6 py-4 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">Role</th>
-          <th class="px-6 py-4 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">Status</th>
-          <th class="px-6 py-4 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">Joined</th>
-          <th class="px-6 py-4 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">Actions</th>
-        </tr>
-      </thead>
-      <tbody class="divide-y divide-dark-100">
-        <% if (users.length === 0) { %>
-        <tr>
-          <td colspan="6" class="px-6 py-12 text-center text-gray-400">
-            <svg class="w-12 h-12 mx-auto mb-4 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/>
-            </svg>
-            <p>No users found</p>
-          </td>
-        </tr>
-        <% } %>
-        
-        <% users.forEach(u => { %>
-        <tr class="hover:bg-dark-300/50 transition-colors">
-          <!-- User Info -->
-          <td class="px-6 py-4 whitespace-nowrap">
-            <div class="flex items-center gap-3">
-              <div class="w-10 h-10 rounded-full bg-neon-600/30 flex items-center justify-center">
-                <span class="text-neon-400 font-medium"><%= u.username?.[0]?.toUpperCase() || '?' %></span>
-              </div>
-              <div>
-                <p class="text-white font-medium"><%= u.username %></p>
-                <p class="text-xs text-gray-500">ID: <%= u._id.toString().slice(-8) %></p>
-              </div>
-            </div>
-          </td>
-          
-          <!-- Email -->
-          <td class="px-6 py-4 whitespace-nowrap">
-            <span class="text-gray-300"><%= u.email %></span>
-          </td>
-          
-          <!-- Role -->
-          <td class="px-6 py-4 whitespace-nowrap">
-            <span class="px-3 py-1 text-xs font-medium rounded-full <%= u.role === 'admin' ? 'bg-neon-600/20 text-neon-400' : 'bg-gray-600/20 text-gray-400' %>">
-              <%= u.role || 'user' %>
-            </span>
-          </td>
-          
-          <!-- Status -->
-          <td class="px-6 py-4 whitespace-nowrap">
-            <span class="flex items-center gap-2">
-              <span class="w-2 h-2 rounded-full <%= u.isActive !== false ? 'bg-green-400' : 'bg-red-400' %>"></span>
-              <span class="text-sm <%= u.isActive !== false ? 'text-green-400' : 'text-red-400' %>">
-                <%= u.isActive !== false ? 'Active' : 'Disabled' %>
-              </span>
-            </span>
-          </td>
-          
-          <!-- Joined Date -->
-          <td class="px-6 py-4 whitespace-nowrap text-gray-400 text-sm">
-            <%= u.createdAt ? new Date(u.createdAt).toLocaleDateString() : 'N/A' %>
-          </td>
-          
-          <!-- Actions -->
-          <td class="px-6 py-4 whitespace-nowrap">
-            <div class="flex items-center gap-2">
-              
-              <!-- Change Role -->
-              <div class="relative" x-data="{ open: false }">
-                <button 
-                  onclick="toggleDropdown(this)" 
-                  class="p-2 text-gray-400 hover:text-neon-400 hover:bg-dark-200 rounded transition-colors"
-                  title="Change Role"
-                >
-                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
-                  </svg>
-                </button>
-                <div class="dropdown-menu hidden absolute right-0 mt-2 w-32 bg-dark-200 border border-dark-100 rounded-lg shadow-lg z-10">
-                  <form action="/admin/users/<%= u._id %>/role" method="POST">
-                    <input type="hidden" name="role" value="user">
-                    <button type="submit" class="w-full px-4 py-2 text-left text-sm text-gray-300 hover:bg-dark-100 hover:text-white rounded-t-lg <%= u.role !== 'admin' ? 'bg-dark-100' : '' %>">
-                      User
+  <!-- Summary Metrics -->
+  <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+    <div class="surface-card rounded-2xl p-4">
+      <p class="font-display text-2xl font-extrabold text-primary tabular-nums"><%= safeTotalUsers.toLocaleString('id-ID') %></p>
+      <p class="text-xs text-muted mt-0.5">Total Users</p>
+    </div>
+    <div class="surface-card rounded-2xl p-4">
+      <p class="font-display text-2xl font-extrabold text-accent tabular-nums"><%= adminCount %></p>
+      <p class="text-xs text-muted mt-0.5">Admins (Halaman Ini)</p>
+    </div>
+    <div class="surface-card rounded-2xl p-4">
+      <p class="font-display text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums"><%= activeCount %></p>
+      <p class="text-xs text-muted mt-0.5">Aktif (Halaman Ini)</p>
+    </div>
+    <div class="surface-card rounded-2xl p-4">
+      <p class="font-display text-2xl font-extrabold text-red-500 dark:text-red-400 tabular-nums"><%= disabledCount %></p>
+      <p class="text-xs text-muted mt-0.5">Nonaktif (Halaman Ini)</p>
+    </div>
+  </div>
+
+  <!-- Users Table -->
+  <div class="surface-card rounded-2xl overflow-hidden">
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead class="bg-subtle border-b border-subtle">
+          <tr>
+            <th class="px-5 py-3.5 text-left text-xs font-semibold text-secondary uppercase tracking-wider">Pengguna</th>
+            <th class="px-5 py-3.5 text-left text-xs font-semibold text-secondary uppercase tracking-wider">Email</th>
+            <th class="px-5 py-3.5 text-left text-xs font-semibold text-secondary uppercase tracking-wider">Role</th>
+            <th class="px-5 py-3.5 text-left text-xs font-semibold text-secondary uppercase tracking-wider">Status</th>
+            <th class="px-5 py-3.5 text-left text-xs font-semibold text-secondary uppercase tracking-wider">Bergabung</th>
+            <th class="px-5 py-3.5 text-right text-xs font-semibold text-secondary uppercase tracking-wider">Aksi</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-[var(--border-subtle)]">
+          <% if (safeUsers.length === 0) { %>
+            <tr>
+              <td colspan="6" class="px-5 py-12 text-center text-muted">
+                Tidak ada pengguna ditemukan.
+              </td>
+            </tr>
+          <% } %>
+
+          <% safeUsers.forEach(function (u) { %>
+            <% const isUserAdmin = u.role === 'admin'; %>
+            <% const isUserActive = u.isActive !== false; %>
+            <tr class="hover:bg-subtle/60 transition-colors">
+              <td class="px-5 py-3.5 whitespace-nowrap">
+                <div class="flex items-center gap-3">
+                  <div class="w-9 h-9 rounded-xl bg-accent-soft text-accent flex items-center justify-center font-display font-bold text-xs flex-shrink-0">
+                    <%= (u.username && u.username[0]) ? u.username[0].toUpperCase() : '?' %>
+                  </div>
+                  <div class="min-w-0">
+                    <p class="font-semibold text-primary"><%= u.username %></p>
+                    <p class="text-[11px] font-mono text-muted">ID: <%= u._id.toString().slice(-8) %></p>
+                  </div>
+                </div>
+              </td>
+
+              <td class="px-5 py-3.5 whitespace-nowrap text-secondary">
+                <%= u.email %>
+              </td>
+
+              <td class="px-5 py-3.5 whitespace-nowrap">
+                <span class="px-2.5 py-0.5 text-xs font-semibold rounded-full capitalize <%= isUserAdmin ? 'bg-accent-soft text-accent' : 'bg-subtle text-secondary' %>">
+                  <%= u.role || 'user' %>
+                </span>
+              </td>
+
+              <td class="px-5 py-3.5 whitespace-nowrap">
+                <span class="inline-flex items-center gap-1.5 text-xs font-semibold <%= isUserActive ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500 dark:text-red-400' %>">
+                  <span class="w-2 h-2 rounded-full <%= isUserActive ? 'bg-emerald-500' : 'bg-red-500' %>"></span>
+                  <%= isUserActive ? 'Aktif' : 'Nonaktif' %>
+                </span>
+              </td>
+
+              <td class="px-5 py-3.5 whitespace-nowrap text-secondary tabular-nums">
+                <%= u.createdAt ? new Date(u.createdAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : 'N/A' %>
+              </td>
+
+              <td class="px-5 py-3.5 whitespace-nowrap">
+                <div class="flex items-center justify-end gap-1.5">
+                  <!-- Role Dropdown -->
+                  <div class="relative role-dropdown-wrap">
+                    <button
+                      type="button"
+                      onclick="toggleDropdown(this)"
+                      class="btn-ghost w-8 h-8 rounded-lg text-secondary hover:text-accent"
+                      title="Ubah Role"
+                      aria-label="Ubah role <%= u.username %>"
+                    >
+                      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+                      </svg>
+                    </button>
+
+                    <div class="dropdown-menu glass-surface-strong hidden absolute right-0 mt-1.5 w-32 rounded-xl p-1 z-20 text-left">
+                      <form action="/admin/users/<%= u._id %>/role" method="POST">
+                        <input type="hidden" name="role" value="user">
+                        <button type="submit" class="w-full px-3 py-1.5 rounded-lg text-left text-xs font-medium transition-colors <%= !isUserAdmin ? 'bg-accent-soft text-accent' : 'text-secondary hover:text-primary hover:bg-subtle' %>">
+                          User
+                        </button>
+                      </form>
+                      <form action="/admin/users/<%= u._id %>/role" method="POST">
+                        <input type="hidden" name="role" value="admin">
+                        <button type="submit" class="w-full px-3 py-1.5 rounded-lg text-left text-xs font-medium transition-colors <%= isUserAdmin ? 'bg-accent-soft text-accent' : 'text-secondary hover:text-primary hover:bg-subtle' %>">
+                          Admin
+                        </button>
+                      </form>
+                    </div>
+                  </div>
+
+                  <!-- Reset Password -->
+                  <form action="/admin/users/<%= u._id %>/reset-password" method="POST" onsubmit="return confirm('Reset password untuk <%= u.username %>?')">
+                    <button
+                      type="submit"
+                      class="btn-ghost w-8 h-8 rounded-lg text-secondary hover:text-amber-500"
+                      title="Reset Password"
+                      aria-label="Reset password <%= u.username %>"
+                    >
+                      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 5.25a3 3 0 013 3m3 0a6 6 0 01-7.029 5.912c-.563-.097-1.159.026-1.563.43L10.5 17.25H8.25v2.25H6v2.25H2.25v-2.818c0-.597.237-1.17.659-1.591l6.499-6.499c.404-.404.527-1 .43-1.563A6 6 0 1121.75 8.25z" />
+                      </svg>
                     </button>
                   </form>
-                  <form action="/admin/users/<%= u._id %>/role" method="POST">
-                    <input type="hidden" name="role" value="admin">
-                    <button type="submit" class="w-full px-4 py-2 text-left text-sm text-gray-300 hover:bg-dark-100 hover:text-white rounded-b-lg <%= u.role === 'admin' ? 'bg-dark-100' : '' %>">
-                      Admin
+
+                  <!-- Toggle Status -->
+                  <form action="/admin/users/<%= u._id %>/toggle-status" method="POST" onsubmit="return confirm('<%= isUserActive ? 'Nonaktifkan' : 'Aktifkan' %> akun <%= u.username %>?')">
+                    <button
+                      type="submit"
+                      class="btn-ghost w-8 h-8 rounded-lg text-secondary <%= isUserActive ? 'hover:text-red-500 dark:hover:text-red-400' : 'hover:text-emerald-600 dark:hover:text-emerald-400' %>"
+                      title="<%= isUserActive ? 'Nonaktifkan Akun' : 'Aktifkan Akun' %>"
+                      aria-label="<%= isUserActive ? 'Nonaktifkan' : 'Aktifkan' %> akun <%= u.username %>"
+                    >
+                      <% if (isUserActive) { %>
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+                          <path stroke-linecap="round" stroke-linejoin="round" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
+                        </svg>
+                      <% } else { %>
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+                          <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                      <% } %>
                     </button>
                   </form>
                 </div>
-              </div>
-              
-              <!-- Reset Password -->
-              <form action="/admin/users/<%= u._id %>/reset-password" method="POST" onsubmit="return confirm('Reset password for <%= u.username %>?')">
-                <button 
-                  type="submit" 
-                  class="p-2 text-gray-400 hover:text-yellow-400 hover:bg-dark-200 rounded transition-colors"
-                  title="Reset Password"
-                >
-                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"/>
-                  </svg>
-                </button>
-              </form>
-              
-              <!-- Toggle Status -->
-              <form action="/admin/users/<%= u._id %>/toggle-status" method="POST" onsubmit="return confirm('<%= u.isActive !== false ? 'Disable' : 'Enable' %> account for <%= u.username %>?')">
-                <button 
-                  type="submit" 
-                  class="p-2 text-gray-400 hover:<%= u.isActive !== false ? 'text-red-400' : 'text-green-400' %> hover:bg-dark-200 rounded transition-colors"
-                  title="<%= u.isActive !== false ? 'Disable Account' : 'Enable Account' %>"
-                >
-                  <% if (u.isActive !== false) { %>
-                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636"/>
-                  </svg>
-                  <% } else { %>
-                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
-                  </svg>
-                  <% } %>
-                </button>
-              </form>
-              
-            </div>
-          </td>
-        </tr>
-        <% }) %>
-      </tbody>
-    </table>
-  </div>
-  
-  <!-- Pagination -->
-  <% if (pagination.total > 1) { %>
-  <div class="px-6 py-4 bg-dark-300 border-t border-dark-100 flex items-center justify-between">
-    <p class="text-sm text-gray-400">
-      Page <%= pagination.current %> of <%= pagination.total %>
-    </p>
-    
-    <div class="flex gap-2">
-      <% if (pagination.hasPrev) { %>
-      <a href="/admin/users?page=<%= pagination.current - 1 %><%= search ? '&search=' + search : '' %>" 
-         class="px-4 py-2 bg-dark-200 hover:bg-dark-100 text-gray-300 rounded transition-colors">
-        Previous
-      </a>
-      <% } %>
-      
-      <% if (pagination.hasNext) { %>
-      <a href="/admin/users?page=<%= pagination.current + 1 %><%= search ? '&search=' + search : '' %>" 
-         class="px-4 py-2 bg-neon-600 hover:bg-neon-700 text-white rounded transition-colors">
-        Next
-      </a>
-      <% } %>
+              </td>
+            </tr>
+          <% }); %>
+        </tbody>
+      </table>
     </div>
+
+    <!-- Pagination -->
+    <% if (safePagination.total > 1) { %>
+      <div class="px-5 py-3.5 bg-subtle/60 border-t border-subtle flex items-center justify-between gap-3">
+        <p class="text-xs sm:text-sm text-secondary tabular-nums">
+          Halaman <%= safePagination.current %> dari <%= safePagination.total %>
+        </p>
+
+        <div class="flex items-center gap-2">
+          <% if (safePagination.hasPrev) { %>
+            <a href="/admin/users?page=<%= safePagination.current - 1 %><%= safeSearch ? '&search=' + encodeURIComponent(safeSearch) : '' %>" class="btn-glass h-9 px-3.5 rounded-xl text-xs">
+              Sebelumnya
+            </a>
+          <% } %>
+
+          <% if (safePagination.hasNext) { %>
+            <a href="/admin/users?page=<%= safePagination.current + 1 %><%= safeSearch ? '&search=' + encodeURIComponent(safeSearch) : '' %>" class="btn-primary h-9 px-3.5 rounded-xl text-xs">
+              Berikutnya
+            </a>
+          <% } %>
+        </div>
+      </div>
+    <% } %>
   </div>
-  <% } %>
 </div>
 
 <script>
-// Dropdown toggle
 function toggleDropdown(btn) {
-  const menu = btn.nextElementSibling;
-  
-  // Close all other dropdowns
-  document.querySelectorAll('.dropdown-menu').forEach(m => {
+  var menu = btn.nextElementSibling;
+  document.querySelectorAll('.dropdown-menu').forEach(function (m) {
     if (m !== menu) m.classList.add('hidden');
   });
-  
-  menu.classList.toggle('hidden');
+  if (menu) menu.classList.toggle('hidden');
 }
 
-// Close dropdowns when clicking outside
-document.addEventListener('click', (e) => {
-  if (!e.target.closest('.relative')) {
-    document.querySelectorAll('.dropdown-menu').forEach(m => m.classList.add('hidden'));
+document.addEventListener('click', function (e) {
+  if (!e.target.closest('.role-dropdown-wrap')) {
+    document.querySelectorAll('.dropdown-menu').forEach(function (m) {
+      m.classList.add('hidden');
+    });
+  }
+});
+
+document.addEventListener('keydown', function (e) {
+  if (e.key === 'Escape') {
+    document.querySelectorAll('.dropdown-menu').forEach(function (m) {
+      m.classList.add('hidden');
+    });
   }
 });
 </script>

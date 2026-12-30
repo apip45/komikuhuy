@@ -1,16 +1,39 @@
 <!DOCTYPE html>
-<html lang="id" class="dark">
+<html lang="id">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="AF-Komik - Platform baca komik online terlengkap">
-  <meta name="theme-color" content="#000000">
-  
+  <meta name="theme-color" content="#04060b">
+
   <title><%= typeof title !== 'undefined' ? title : 'AF-Komik' %></title>
-  
+
+  <!-- Anti-FOUC Theme Initialization -->
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('af-theme');
+        var prefersLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
+        var theme = (saved === 'light' || saved === 'dark') ? saved : (prefersLight ? 'light' : 'dark');
+        document.documentElement.classList.toggle('dark', theme === 'dark');
+        document.documentElement.dataset.theme = theme;
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', theme === 'dark' ? '#04060b' : '#eef3fa');
+      } catch (e) {
+        document.documentElement.classList.add('dark');
+        document.documentElement.dataset.theme = 'dark';
+      }
+    })();
+  </script>
+
+  <!-- Google Fonts: Plus Jakarta Sans, Inter, JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+
   <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
-  
+
   <!-- Tailwind Configuration -->
   <script>
     tailwind.config = {
@@ -18,6 +41,19 @@
       theme: {
         extend: {
           colors: {
+            'cobalt': {
+              50: '#eef7ff',
+              100: '#d8ecff',
+              200: '#b5ddff',
+              300: '#82c6ff',
+              400: '#4db8ff',
+              500: '#29a6ff',
+              600: '#0d87ff',
+              700: '#0070f3',
+              800: '#085ac5',
+              900: '#0d4d9b',
+              950: '#0a3d8f'
+            },
             'neon': {
               50: '#eef9ff',
               100: '#d8f1ff',
@@ -29,7 +65,7 @@
               700: '#0070f3',
               800: '#085ac5',
               900: '#0d4d9b',
-              950: '#0e305d',
+              950: '#0e305d'
             },
             'dark': {
               100: '#1e293b',
@@ -40,33 +76,43 @@
               600: '#0c1322',
               700: '#090f1a',
               800: '#060a12',
-              900: '#03050a',
+              900: '#03050a'
             }
+          },
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            display: ['Plus Jakarta Sans', 'Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace']
           }
         }
       }
-    }
+    };
   </script>
-  
+
+  <!-- Cobalt Glass Design System -->
+  <link rel="stylesheet" href="/css/styles.css">
+
   <style>
-    html, body {
-      background: #000;
+    html,
+    body {
       overflow-x: hidden;
     }
-    ::-webkit-scrollbar {
-      width: 6px;
+    html.dark body {
+      background-color: #04060b;
+      color: #f4f8ff;
     }
-    ::-webkit-scrollbar-track {
-      background: #000;
-    }
-    ::-webkit-scrollbar-thumb {
-      background: #333;
-      border-radius: 3px;
+    html:not(.dark) body {
+      background-color: #eef3fa;
+      color: #0b1528;
     }
   </style>
+
   <%- typeof style !== 'undefined' ? style : '' %>
+
+  <!-- Dual Theme Controller -->
+  <script src="/js/theme.js" defer></script>
 </head>
-<body class="bg-black text-gray-100 min-h-screen">
+<body data-reader-page="true" class="min-h-screen antialiased selection:bg-neon-600/30 selection:text-white">
   <%- body %>
   <%- typeof script !== 'undefined' ? script : '' %>
 </body>

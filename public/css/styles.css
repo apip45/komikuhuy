@@ -1,11 +1,545 @@
-/* 
+/*
  * ===========================================
- * AF-Komik V2 - Custom Styles
+ * AF-Komik V2 - Cobalt Glass Editorial System
  * ===========================================
- * 
- * Additional custom styles that complement Tailwind CSS.
- * Note: Most styling is done via Tailwind utility classes.
- * Only add styles here that cannot be achieved with Tailwind.
+ *
+ * Dual-mode design tokens (Light: Ice Cobalt, Dark: Deep Cobalt),
+ * measured Liquid Glass layers, and reusable UI primitives.
+ * Lightweight pure CSS tailored for VPS RAM 1GB (zero build step).
  */
 
-/* Placeholder file - Add custom styles as needed */
+/* ===========================================
+ * 1. Theme Tokens
+ * =========================================== */
+
+:root {
+  color-scheme: light;
+
+  /* Surfaces (Ice Cobalt — Light Mode) */
+  --bg-canvas: #f3f7fd;
+  --bg-surface: #ffffff;
+  --bg-elevated: #f8fbff;
+  --bg-subtle: #e9f1fc;
+
+  /* Typography */
+  --text-primary: #0b1528;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+
+  /* Cobalt Accent */
+  --accent: #0070f3;
+  --accent-hover: #085ac5;
+  --accent-bright: #085ac5;
+  --accent-soft: rgba(0, 112, 243, 0.10);
+
+  /* Borders */
+  --border-subtle: rgba(15, 45, 95, 0.10);
+  --border-strong: rgba(15, 45, 95, 0.18);
+
+  /* Liquid Glass */
+  --glass-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.80), rgba(235, 244, 255, 0.66));
+  --glass-bg-strong: linear-gradient(135deg, rgba(255, 255, 255, 0.90), rgba(235, 244, 255, 0.82));
+  --glass-border: rgba(13, 135, 255, 0.16);
+  --glass-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -1px 0 rgba(13, 135, 255, 0.08),
+    0 10px 30px rgba(11, 35, 78, 0.08);
+  --glass-fallback: rgba(248, 251, 255, 0.96);
+
+  /* Cards & Shadows */
+  --card-shadow:
+    0 1px 2px rgba(11, 35, 78, 0.05),
+    0 6px 18px rgba(11, 35, 78, 0.04);
+  --card-shadow-hover:
+    0 12px 28px rgba(0, 112, 243, 0.12),
+    0 2px 6px rgba(11, 35, 78, 0.06);
+
+  /* Ambient Canvas Glow */
+  --ambient-glow: radial-gradient(60% 50% at 50% 0%, rgba(13, 135, 255, 0.12), transparent 72%);
+
+  /* Reader Surface */
+  --reader-bg: #eef3fa;
+
+  /* Semantic Accents */
+  --status-success: #059669;
+  --status-success-soft: rgba(5, 150, 105, 0.10);
+  --status-warning: #d97706;
+  --status-warning-soft: rgba(217, 119, 6, 0.12);
+  --status-danger: #dc2626;
+  --status-danger-soft: rgba(220, 38, 38, 0.10);
+
+  /* Scrollbar */
+  --scrollbar-track: #e6eef9;
+  --scrollbar-thumb: #93b8e8;
+  --scrollbar-thumb-hover: #0070f3;
+}
+
+html.dark {
+  color-scheme: dark;
+
+  /* Surfaces (Deep Cobalt — Dark Mode) */
+  --bg-canvas: #060a13;
+  --bg-surface: #0c1322;
+  --bg-elevated: #121c32;
+  --bg-subtle: #16223a;
+
+  /* Typography */
+  --text-primary: #f4f8ff;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+
+  /* Cobalt Accent */
+  --accent: #0d87ff;
+  --accent-hover: #29a6ff;
+  --accent-bright: #4db8ff;
+  --accent-soft: rgba(13, 135, 255, 0.14);
+
+  /* Borders */
+  --border-subtle: rgba(148, 197, 255, 0.11);
+  --border-strong: rgba(148, 197, 255, 0.20);
+
+  /* Liquid Glass */
+  --glass-bg: linear-gradient(135deg, rgba(18, 32, 58, 0.68), rgba(9, 16, 30, 0.54));
+  --glass-bg-strong: linear-gradient(135deg, rgba(18, 32, 58, 0.86), rgba(9, 16, 30, 0.78));
+  --glass-border: rgba(165, 216, 255, 0.18);
+  --glass-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -1px 0 rgba(13, 135, 255, 0.16),
+    0 14px 36px rgba(2, 6, 18, 0.45);
+  --glass-fallback: rgba(12, 19, 34, 0.96);
+
+  /* Cards & Shadows */
+  --card-shadow: 0 2px 10px rgba(2, 6, 18, 0.28);
+  --card-shadow-hover:
+    0 14px 30px rgba(2, 6, 18, 0.45),
+    0 0 0 1px rgba(77, 184, 255, 0.24);
+
+  /* Ambient Canvas Glow */
+  --ambient-glow: radial-gradient(60% 50% at 50% 0%, rgba(13, 135, 255, 0.16), transparent 72%);
+
+  /* Reader Surface */
+  --reader-bg: #04060b;
+
+  /* Semantic Accents */
+  --status-success: #34d399;
+  --status-success-soft: rgba(52, 211, 153, 0.14);
+  --status-warning: #fbbf24;
+  --status-warning-soft: rgba(251, 191, 36, 0.14);
+  --status-danger: #f87171;
+  --status-danger-soft: rgba(248, 113, 113, 0.14);
+
+  /* Scrollbar */
+  --scrollbar-track: #0b1220;
+  --scrollbar-thumb: #1e3a5f;
+  --scrollbar-thumb-hover: #0d87ff;
+}
+
+/* ===========================================
+ * 2. Base & Typography
+ * =========================================== */
+
+html {
+  scroll-behavior: smooth;
+  font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+body.af-body {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  background-image: var(--ambient-glow);
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+h1, h2, h3, h4, .font-display {
+  font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+  letter-spacing: -0.02em;
+}
+
+.font-mono-num,
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--scrollbar-track);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}
+
+/* Firefox scrollbar */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+/* Theme Icon Visibility (prevents icon flash before deferred theme.js runs) */
+html.dark .theme-icon-sun {
+  display: block;
+}
+html.dark .theme-icon-moon {
+  display: none;
+}
+html:not(.dark) .theme-icon-sun {
+  display: none;
+}
+html:not(.dark) .theme-icon-moon {
+  display: block;
+}
+
+/* ===========================================
+ * 3. Liquid Glass Layers
+ * =========================================== */
+
+.glass-surface {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
+}
+
+.glass-surface-strong {
+  background: var(--glass-bg-strong);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+  backdrop-filter: blur(24px) saturate(170%);
+}
+
+.glass-pill {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 6px 18px rgba(2, 6, 18, 0.16);
+  border-radius: 9999px;
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  backdrop-filter: blur(16px) saturate(160%);
+}
+
+html:not(.dark) .glass-pill {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 6px 18px rgba(11, 35, 78, 0.08);
+}
+
+.glass-modal {
+  background: var(--glass-bg-strong);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 24px 64px rgba(2, 6, 18, 0.50);
+  -webkit-backdrop-filter: blur(28px) saturate(170%);
+  backdrop-filter: blur(28px) saturate(170%);
+}
+
+html:not(.dark) .glass-modal {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 24px 64px rgba(11, 35, 78, 0.16);
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass-surface,
+  .glass-surface-strong,
+  .glass-pill,
+  .glass-modal {
+    background: var(--glass-fallback);
+  }
+}
+
+/* ===========================================
+ * 4. Surfaces & Cards
+ * =========================================== */
+
+.surface-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--card-shadow);
+}
+
+.surface-elevated {
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+.surface-subtle {
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+}
+
+.comic-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--card-shadow);
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 0.24s ease,
+              border-color 0.24s ease;
+}
+
+.comic-card:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--card-shadow-hover);
+  border-color: rgba(13, 135, 255, 0.34);
+}
+
+/* ===========================================
+ * 5. Buttons, Inputs & Navigation Links
+ * =========================================== */
+
+.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  background-color: var(--accent);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.26),
+    0 4px 14px rgba(13, 135, 255, 0.28);
+  font-weight: 600;
+  transition: background-color 0.2s ease, transform 0.15s ease, box-shadow 0.2s ease;
+}
+
+.btn-primary:hover {
+  background-color: var(--accent-hover);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    0 6px 20px rgba(13, 135, 255, 0.34);
+}
+
+.btn-primary:active {
+  transform: translateY(1px);
+}
+
+.btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+.btn-glass {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  background: var(--glass-bg);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  -webkit-backdrop-filter: blur(12px) saturate(150%);
+  backdrop-filter: blur(12px) saturate(150%);
+  font-weight: 500;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+html:not(.dark) .btn-glass {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.90),
+    0 2px 8px rgba(11, 35, 78, 0.05);
+}
+
+.btn-glass:hover {
+  border-color: var(--accent);
+  color: var(--accent-bright);
+}
+
+.btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  background-color: transparent;
+  color: var(--text-secondary);
+  font-weight: 500;
+  transition: background-color 0.18s ease, color 0.18s ease;
+}
+
+.btn-ghost:hover {
+  background-color: var(--accent-soft);
+  color: var(--text-primary);
+}
+
+.input-glass,
+.input-field {
+  background-color: var(--bg-elevated);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+}
+
+.input-glass {
+  background-color: rgba(18, 32, 58, 0.42);
+  border-color: var(--glass-border);
+}
+
+html:not(.dark) .input-glass {
+  background-color: rgba(255, 255, 255, 0.72);
+  border-color: rgba(13, 135, 255, 0.18);
+}
+
+.input-glass::placeholder,
+.input-field::placeholder {
+  color: var(--text-muted);
+}
+
+.input-glass:focus,
+.input-field:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.nav-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.475rem 0.875rem;
+  border-radius: 0.75rem;
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+  transition: background-color 0.18s ease, color 0.18s ease;
+}
+
+.nav-link:hover {
+  color: var(--text-primary);
+  background-color: var(--bg-subtle);
+}
+
+.nav-link-active {
+  color: var(--accent-bright);
+  background-color: var(--accent-soft);
+  font-weight: 600;
+}
+
+.nav-link-active:hover {
+  color: var(--accent-bright);
+  background-color: var(--accent-soft);
+}
+
+/* Brand Monogram Mark */
+.brand-mark {
+  background: linear-gradient(145deg, #29a6ff 0%, #0d87ff 52%, #085ac5 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.36),
+    0 4px 12px rgba(13, 135, 255, 0.28);
+}
+
+/* ===========================================
+ * 6. Color & Border Utility Helpers
+ * =========================================== */
+
+.text-primary {
+  color: var(--text-primary);
+}
+
+.text-secondary {
+  color: var(--text-secondary);
+}
+
+.text-muted {
+  color: var(--text-muted);
+}
+
+.text-accent {
+  color: var(--accent-bright);
+}
+
+.border-subtle {
+  border-color: var(--border-subtle);
+}
+
+.border-strong {
+  border-color: var(--border-strong);
+}
+
+.bg-canvas {
+  background-color: var(--bg-canvas);
+}
+
+.bg-surface {
+  background-color: var(--bg-surface);
+}
+
+.bg-elevated {
+  background-color: var(--bg-elevated);
+}
+
+.bg-subtle {
+  background-color: var(--bg-subtle);
+}
+
+.bg-accent-soft {
+  background-color: var(--accent-soft);
+}
+
+.divider-subtle {
+  border-color: var(--border-subtle);
+}
+
+/* ===========================================
+ * 7. Backward-Compatible Helpers (Phases 2-5)
+ * =========================================== */
+
+.transition-default {
+  transition: all 0.2s ease;
+}
+
+/* Refined cobalt elevation replacing harsh neon blur on un-migrated views */
+.neon-glow {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.20),
+    0 6px 18px rgba(13, 135, 255, 0.22);
+}
+
+.neon-text {
+  text-shadow: none;
+}
+
+/* Focus ring accessibility */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: none;
+}
+
+/* ===========================================
+ * 8. Reduced Motion
+ * =========================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

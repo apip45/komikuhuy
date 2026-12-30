@@ -1,385 +1,395 @@
-<!-- 
+<!--
   ===========================================
-  AF-Komik V2 - Comic Detail Page
+  AF-Komik V2 - Comic Detail Page (Cobalt Glass Editorial)
   ===========================================
-  
-  Displays detailed information about a comic.
-  Features:
-  - Cover image
-  - Synopsis/description
-  - Genre tags
-  - Chapter list with navigation
-  - Start reading button
-  - Responsive design
-  
-  Data passed from controller:
-  - comic: Comic object with full details
-  - chapters: Array of chapter objects
-  - firstChapter: First chapter for "Start Reading"
-  - chapterCount: Total number of chapters
-  - user: Current user (if logged in)
 -->
+<%
+  const detailUser = typeof user !== 'undefined' ? user : null;
+  const detailChapters = (typeof chapters !== 'undefined' && Array.isArray(chapters)) ? chapters : [];
+  const detailReadIds = (typeof readChapterIds !== 'undefined' && Array.isArray(readChapterIds)) ? readChapterIds : [];
+  const detailSort = (typeof currentSort !== 'undefined' && currentSort === 'asc') ? 'asc' : 'desc';
+  const detailCount = typeof chapterCount !== 'undefined' ? chapterCount : detailChapters.length;
+  const detailBookmarked = Boolean(typeof isBookmarked !== 'undefined' && isBookmarked);
+  const detailQuery = (typeof query !== 'undefined' && query) ? query : {};
+  const detailLastRead = (typeof lastRead !== 'undefined' && lastRead) ? lastRead : null;
+  const detailFirstChapter = (typeof firstChapter !== 'undefined' && firstChapter) ? firstChapter : null;
 
-<section class="py-8 md:py-12">
-  <div class="container mx-auto px-4">
-    
-    <!-- Breadcrumb -->
-    <nav class="mb-6">
-      <ol class="flex items-center text-sm text-gray-400">
-        <li>
-          <a href="/" class="hover:text-neon-400 transition-colors">Beranda</a>
-        </li>
-        <li class="mx-2">/</li>
-        <li>
-          <a href="/comics" class="hover:text-neon-400 transition-colors">Komik</a>
-        </li>
-        <li class="mx-2">/</li>
-        <li class="text-white truncate max-w-xs"><%= comic.title %></li>
-      </ol>
-    </nav>
+  const statusVal = (comic.status || '').toLowerCase();
+  const statusDotClass = statusVal === 'completed'
+    ? 'bg-emerald-500'
+    : (statusVal === 'hiatus' ? 'bg-amber-500' : 'bg-sky-500');
+  const synopsisText = comic.synopsis || comic.description || '';
+  const isLongSynopsis = synopsisText.length > 260;
+%>
 
-    <!-- Success/Error Messages -->
-    <% if (query && (query.success || query.error || query.info)) { %>
-    <% const msg = query.success || query.error || query.info; %>
-    <% const type = query.success ? 'success' : (query.error ? 'error' : 'info'); %>
-    <div class="mb-6 p-4 rounded-lg <%= type === 'success' ? 'bg-green-900/30 border border-green-700 text-green-400' : (type === 'error' ? 'bg-red-900/30 border border-red-700 text-red-400' : 'bg-blue-900/30 border border-blue-700 text-blue-400') %>">
+<section class="space-y-6">
+  <!-- Breadcrumb -->
+  <nav aria-label="Breadcrumb">
+    <ol class="flex flex-wrap items-center gap-1.5 text-sm text-muted">
+      <li><a href="/" class="hover:text-accent transition-colors">Beranda</a></li>
+      <li aria-hidden="true">/</li>
+      <li><a href="/comics" class="hover:text-accent transition-colors">Katalog</a></li>
+      <li aria-hidden="true">/</li>
+      <li class="text-primary font-medium truncate max-w-[260px] sm:max-w-md"><%= comic.title %></li>
+    </ol>
+  </nav>
+
+  <!-- Flash Messages -->
+  <% if (detailQuery.success || detailQuery.error || detailQuery.info) { %>
+    <%
+      const msg = detailQuery.success || detailQuery.error || detailQuery.info;
+      const msgClass = detailQuery.success
+        ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+        : (detailQuery.error
+          ? 'border-red-500/35 bg-red-500/10 text-red-700 dark:text-red-300'
+          : 'border-sky-500/35 bg-sky-500/10 text-sky-700 dark:text-sky-300');
+    %>
+    <div class="rounded-2xl border px-4 py-3 text-sm font-medium <%= msgClass %>" role="status">
       <%= msg %>
     </div>
+  <% } %>
+
+  <!-- Atmospheric Editorial Hero Header -->
+  <div class="surface-card rounded-3xl overflow-hidden relative">
+    <% if (comic.thumbnail) { %>
+      <img
+        src="<%= comic.thumbnail %>"
+        alt=""
+        aria-hidden="true"
+        referrerpolicy="no-referrer"
+        class="absolute inset-0 w-full h-full object-cover blur-2xl scale-110 opacity-20 dark:opacity-25 pointer-events-none select-none"
+      >
     <% } %>
-    
-    <!-- Comic Header -->
-    <div class="bg-dark-400 rounded-xl border border-dark-100 overflow-hidden mb-8">
-      <div class="md:flex">
-        
-        <!-- Cover Image -->
-        <div class="md:w-64 lg:w-80 flex-shrink-0">
-          <div class="aspect-[3/4] relative">
-            <% if (comic.thumbnail) { %>
-            <img 
-              src="<%= comic.thumbnail %>" 
+    <div
+      class="absolute inset-0 pointer-events-none"
+      style="background: linear-gradient(115deg, var(--bg-surface) 18%, color-mix(in srgb, var(--bg-surface) 88%, transparent) 55%, color-mix(in srgb, var(--bg-surface) 76%, transparent) 100%);"
+      aria-hidden="true"
+    ></div>
+
+    <div class="relative z-10 p-5 sm:p-8 flex flex-col md:flex-row gap-6 md:gap-8">
+      <!-- Cover Poster -->
+      <div class="w-44 sm:w-56 md:w-64 lg:w-72 mx-auto md:mx-0 flex-shrink-0">
+        <div class="aspect-[3/4] rounded-2xl overflow-hidden bg-subtle border border-subtle shadow-xl">
+          <% if (comic.thumbnail) { %>
+            <img
+              src="<%= comic.thumbnail %>"
               alt="<%= comic.title %>"
               class="w-full h-full object-cover"
               referrerpolicy="no-referrer"
               onerror="this.onerror=null; this.src='/images/no-cover.png';"
             >
-            <% } else { %>
-            <div class="w-full h-full bg-dark-300 flex items-center justify-center">
-              <svg class="w-20 h-20 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
+          <% } else { %>
+            <div class="w-full h-full flex items-center justify-center text-muted">
+              <svg class="w-16 h-16" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909M3.75 21h16.5A1.5 1.5 0 0021.75 19.5V4.5A1.5 1.5 0 0020.25 3H3.75A1.5 1.5 0 002.25 4.5v15A1.5 1.5 0 003.75 21z" />
               </svg>
             </div>
-            <% } %>
-          </div>
+          <% } %>
         </div>
-        
-        <!-- Comic Info -->
-        <div class="flex-1 p-6 md:p-8">
+      </div>
+
+      <!-- Info & Actions -->
+      <div class="flex-1 min-w-0 flex flex-col justify-between gap-6">
+        <div class="space-y-4">
           <!-- Title -->
-          <h1 class="text-2xl md:text-3xl lg:text-4xl font-bold text-white mb-3">
+          <h1 class="font-display text-2xl sm:text-3xl lg:text-4xl font-extrabold text-primary leading-tight">
             <%= comic.title %>
           </h1>
 
-          <!-- Metadata Badges -->
-          <%
-            const statusVal = (comic.status || '').toLowerCase();
-            const statusBadgeClass = statusVal === 'completed'
-              ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
-              : (statusVal === 'hiatus'
-                ? 'bg-amber-500/20 text-amber-300 border-amber-500/30'
-                : 'bg-sky-500/20 text-sky-300 border-sky-500/30');
-          %>
+          <!-- Metadata Pills -->
           <% if (comic.comic_type || comic.status || comic.author || comic.source) { %>
-          <div class="flex flex-wrap items-center gap-2 mb-4 text-xs">
-            <% if (comic.comic_type) { %>
-            <span class="px-2.5 py-1 rounded-md bg-purple-500/20 text-purple-300 border border-purple-500/30 font-semibold uppercase tracking-wide">
-              <%= comic.comic_type %>
-            </span>
-            <% } %>
-            <% if (comic.status) { %>
-            <span class="px-2.5 py-1 rounded-md border font-semibold capitalize <%= statusBadgeClass %>">
-              <%= comic.status %>
-            </span>
-            <% } %>
-            <% if (comic.author) { %>
-            <span class="px-2.5 py-1 rounded-md bg-dark-300 text-gray-300 border border-dark-100">
-              Author: <span class="text-white font-medium"><%= comic.author %></span>
-            </span>
-            <% } %>
-            <% if (comic.source) { %>
-            <span class="px-2.5 py-1 rounded-md bg-dark-300 text-gray-400 border border-dark-100 capitalize">
-              Sumber: <%= comic.source %>
-            </span>
-            <% } %>
-          </div>
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+              <% if (comic.comic_type) { %>
+                <span class="px-2.5 py-1 rounded-lg bg-accent-soft text-accent font-semibold uppercase tracking-wide">
+                  <%= comic.comic_type %>
+                </span>
+              <% } %>
+              <% if (comic.status) { %>
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-subtle text-primary font-semibold capitalize">
+                  <span class="w-1.5 h-1.5 rounded-full <%= statusDotClass %>"></span>
+                  <%= comic.status %>
+                </span>
+              <% } %>
+              <% if (comic.author) { %>
+                <span class="px-2.5 py-1 rounded-lg bg-subtle text-secondary">
+                  Author: <strong class="text-primary font-medium"><%= comic.author %></strong>
+                </span>
+              <% } %>
+              <% if (comic.source) { %>
+                <span class="px-2.5 py-1 rounded-lg bg-subtle text-muted capitalize">
+                  Sumber: <%= comic.source %>
+                </span>
+              <% } %>
+            </div>
           <% } %>
-          
-          <!-- Meta Info -->
-          <div class="flex flex-wrap items-center gap-4 mb-6 text-sm text-gray-400">
-            <!-- Chapter Count -->
-            <div class="flex items-center gap-2">
-              <svg class="w-5 h-5 text-neon-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"></path>
+
+          <!-- Key Metrics Row -->
+          <div class="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-secondary">
+            <span class="inline-flex items-center gap-1.5 tabular-nums">
+              <svg class="w-4 h-4 text-accent" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
               </svg>
-              <span><%= chapterCount %> Chapter</span>
-            </div>
-            
-            <!-- Latest Chapter -->
+              <%= detailCount.toLocaleString('id-ID') %> Chapter
+            </span>
+
             <% if (comic.latest_chapter) { %>
-            <div class="flex items-center gap-2">
-              <svg class="w-5 h-5 text-neon-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
-              </svg>
-              <span>Terbaru: <%= comic.latest_chapter %></span>
-            </div>
-            <% } %>
-            
-            <!-- Last Updated -->
-            <% if (comic.updated_at) { %>
-            <div class="flex items-center gap-2">
-              <svg class="w-5 h-5 text-neon-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path>
-              </svg>
-              <span>
-                <%= new Date(comic.updated_at).toLocaleDateString('id-ID', { 
-                  day: 'numeric', 
-                  month: 'short', 
-                  year: 'numeric' 
-                }) %>
+              <span class="inline-flex items-center gap-1.5 tabular-nums">
+                <svg class="w-4 h-4 text-accent" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 13.5l10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75z" />
+                </svg>
+                Terbaru: <%= comic.latest_chapter %>
               </span>
-            </div>
+            <% } %>
+
+            <% if (comic.updated_at) { %>
+              <span class="inline-flex items-center gap-1.5">
+                <svg class="w-4 h-4 text-accent" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6l3.75 2.25M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                <%= new Date(comic.updated_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) %>
+              </span>
             <% } %>
           </div>
-          
+
           <!-- Genres -->
           <% if (comic.genres && comic.genres.length > 0) { %>
-          <div class="mb-6">
-            <div class="flex flex-wrap gap-2">
-              <% comic.genres.forEach(function(genre) { %>
-              <a
-                href="/comics?genre=<%= encodeURIComponent(genre) %>"
-                class="px-3 py-1 rounded-full text-sm bg-neon-600/20 text-neon-400 border border-neon-600/30 hover:bg-neon-600/30 hover:text-neon-300 transition-colors">
-                <%= genre %>
-              </a>
+            <div class="flex flex-wrap gap-1.5">
+              <% comic.genres.forEach(function (genre) { %>
+                <a
+                  href="/comics?genre=<%= encodeURIComponent(genre) %>"
+                  class="px-3 py-1 rounded-full text-xs font-medium bg-subtle text-secondary hover:bg-accent-soft hover:text-accent border border-subtle transition-colors"
+                >
+                  <%= genre %>
+                </a>
               <% }); %>
             </div>
-          </div>
           <% } %>
-          
-          <!-- Description/Synopsis -->
-          <% if (comic.synopsis || comic.description) { %>
-          <div class="mb-6">
-            <h2 class="text-lg font-semibold text-white mb-2">Sinopsis</h2>
-            <div class="text-gray-400 leading-relaxed prose-sm">
-              <p><%= comic.synopsis || comic.description %></p>
+
+          <!-- Synopsis -->
+          <% if (synopsisText) { %>
+            <div class="space-y-1.5 max-w-2xl">
+              <h2 class="font-display text-sm font-bold text-primary">Sinopsis</h2>
+              <p
+                id="comic-synopsis-text"
+                class="text-secondary text-sm leading-relaxed <%= isLongSynopsis ? 'line-clamp-4' : '' %>"
+              ><%= synopsisText %></p>
+              <% if (isLongSynopsis) { %>
+                <button
+                  type="button"
+                  id="synopsis-toggle-btn"
+                  class="text-xs font-semibold text-accent hover:opacity-80 transition-opacity"
+                  aria-expanded="false"
+                  aria-controls="comic-synopsis-text"
+                >
+                  Baca selengkapnya
+                </button>
+              <% } %>
             </div>
-          </div>
           <% } %>
-          
-          <!-- Action Buttons -->
-          <div class="flex flex-wrap gap-3">
-            <% if (!user) { %>
-            <span id="guest-resume-slot" data-comic-param="<%= comic.param %>"></span>
-            <% } %>
-            <% if (typeof lastRead !== 'undefined' && lastRead) { %>
-            <a 
-              href="/resume/<%= comic.param %>" 
-              class="inline-flex items-center gap-2 px-6 py-3 bg-emerald-600 text-white rounded-lg font-semibold hover:bg-emerald-700 transition-colors">
-              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+        </div>
+
+        <!-- Action Bar -->
+        <div class="flex flex-wrap items-center gap-3 pt-2">
+          <% if (!detailUser) { %>
+            <span id="guest-resume-slot" data-comic-param="<%= comic.param %>" class="empty:hidden"></span>
+          <% } %>
+
+          <% if (detailLastRead) { %>
+            <a
+              href="/resume/<%= comic.param %>"
+              class="inline-flex items-center justify-center gap-2 min-h-[46px] px-5 rounded-xl text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition-colors"
+            >
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6l3.75 2.25M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
-              Lanjutkan: <%= lastRead.cachedData?.chapterLabel || lastRead.chapterParam %>
+              <span>Lanjutkan: <%= (detailLastRead.cachedData && detailLastRead.cachedData.chapterLabel) || detailLastRead.chapterParam %></span>
             </a>
-            <% } %>
-            <% if (firstChapter) { %>
-            <a 
-              href="/comics/<%= comic.param %>/<%= firstChapter.param %>" 
-              class="inline-flex items-center gap-2 px-6 py-3 bg-neon-600 text-white rounded-lg font-semibold hover:bg-neon-700 transition-colors neon-glow">
-              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"></path>
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+          <% } %>
+
+          <% if (detailFirstChapter) { %>
+            <a
+              href="/comics/<%= comic.param %>/<%= detailFirstChapter.param %>"
+              class="btn-primary min-h-[46px] px-6 rounded-xl text-sm"
+            >
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M5.25 5.653c0-.856.917-1.398 1.667-.986l11.54 6.348a1.125 1.125 0 010 1.971l-11.54 6.347a1.125 1.125 0 01-1.667-.985V5.653z" />
               </svg>
-              Mulai Baca
+              <span>Mulai Baca</span>
             </a>
-            <% } %>
-            
-            <!-- Bookmark Button -->
-            <% if (user) { %>
-            <button 
-              type="button" 
+          <% } %>
+
+          <% if (detailUser) { %>
+            <button
+              type="button"
               id="bookmark-btn"
               data-comic-param="<%= comic.param %>"
-              data-bookmarked="<%= isBookmarked ? 'true' : 'false' %>"
-              class="inline-flex items-center gap-2 px-6 py-3 <%= isBookmarked ? 'bg-neon-600 text-white' : 'bg-dark-300 text-gray-300' %> rounded-lg font-semibold hover:bg-neon-700 hover:text-white transition-colors"
-              title="<%= isBookmarked ? 'Hapus dari bookmark' : 'Tambahkan ke bookmark' %>">
-              <svg class="w-5 h-5" fill="<%= isBookmarked ? 'currentColor' : 'none' %>" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"></path>
+              data-bookmarked="<%= detailBookmarked ? 'true' : 'false' %>"
+              class="<%= detailBookmarked ? 'btn-primary' : 'btn-glass' %> min-h-[46px] px-5 rounded-xl text-sm"
+              title="<%= detailBookmarked ? 'Hapus dari bookmark' : 'Tambahkan ke bookmark' %>"
+            >
+              <svg class="w-4 h-4" fill="<%= detailBookmarked ? 'currentColor' : 'none' %>" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M5.25 4.5A1.5 1.5 0 016.75 3h10.5a1.5 1.5 0 011.5 1.5v16.125a.375.375 0 01-.586.309L12 16.75l-6.164 4.184a.375.375 0 01-.586-.309V4.5z" />
               </svg>
-              <span id="bookmark-text"><%= isBookmarked ? 'Bookmarked' : 'Bookmark' %></span>
+              <span id="bookmark-text"><%= detailBookmarked ? 'Bookmarked' : 'Bookmark' %></span>
             </button>
-            <% } else { %>
-            <a 
+          <% } else { %>
+            <a
               href="/login?redirect=/comics/<%= comic.param %>"
-              class="inline-flex items-center gap-2 px-6 py-3 bg-dark-300 text-gray-300 rounded-lg font-semibold hover:bg-dark-200 transition-colors"
-              title="Login untuk bookmark">
-              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"></path>
+              class="btn-glass min-h-[46px] px-5 rounded-xl text-sm"
+              title="Masuk untuk bookmark"
+            >
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M5.25 4.5A1.5 1.5 0 016.75 3h10.5a1.5 1.5 0 011.5 1.5v16.125a.375.375 0 01-.586.309L12 16.75l-6.164 4.184a.375.375 0 01-.586-.309V4.5z" />
               </svg>
-              Bookmark
+              <span>Bookmark</span>
             </a>
-            <% } %>
-          </div>
+          <% } %>
         </div>
       </div>
     </div>
-    
-    <!-- Chapter List -->
-    <div class="bg-dark-400 rounded-xl border border-dark-100 overflow-hidden">
-      <!-- Chapter List Header -->
-      <div class="p-4 md:p-6 border-b border-dark-100 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-        <div class="flex items-center gap-2">
-          <svg class="w-6 h-6 text-neon-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h16M4 18h16"></path>
-          </svg>
-          <h2 class="text-xl font-bold text-white">Daftar Chapter</h2>
-          <span class="text-sm text-gray-400">(<%= chapterCount %> chapter)</span>
-        </div>
-        
-        <!-- Search & Sort Controls -->
-        <div class="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
-          <% if (chapters.length > 0) { %>
-          <div class="relative">
+  </div>
+
+  <!-- Chapter List Panel (2-Column Grid on Desktop) -->
+  <div class="surface-card rounded-3xl overflow-hidden">
+    <div class="p-4 sm:p-6 border-b border-subtle flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <h2 class="font-display text-lg sm:text-xl font-bold text-primary">Daftar Chapter</h2>
+        <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-subtle text-secondary tabular-nums">
+          <%= detailCount.toLocaleString('id-ID') %>
+        </span>
+      </div>
+
+      <div class="flex flex-col sm:flex-row sm:items-center gap-2.5 w-full sm:w-auto">
+        <% if (detailChapters.length > 0) { %>
+          <div class="relative flex-1 sm:flex-initial">
             <input
               type="text"
               id="chapter-search"
               placeholder="Cari chapter..."
               aria-label="Cari chapter"
-              class="w-full sm:w-44 pl-8 pr-3 py-1.5 bg-dark-300 border border-dark-100 rounded-lg text-xs text-white placeholder-gray-500 focus:outline-none focus:border-neon-500"
+              class="input-field w-full sm:w-48 pl-9 pr-3 py-2 rounded-xl text-xs"
             >
-            <svg class="w-4 h-4 text-gray-500 absolute left-2.5 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+            <svg class="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
             </svg>
           </div>
-          <% } %>
-          <div class="flex items-center gap-2">
-            <span class="text-xs text-gray-400">Urutan:</span>
-            <div class="flex rounded-lg overflow-hidden border border-dark-100">
-              <a href="?sort=desc" class="px-3 py-2 text-xs <%= currentSort === 'desc' ? 'bg-neon-600 text-white' : 'bg-dark-300 text-gray-400 hover:bg-dark-200' %> transition-colors flex items-center gap-1">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4h13M3 8h9m-9 4h9m5-4v12m0 0l-4-4m4 4l4-4"/>
-                </svg>
-                Terbaru
-              </a>
-              <a href="?sort=asc" class="px-3 py-2 text-xs <%= currentSort === 'asc' ? 'bg-neon-600 text-white' : 'bg-dark-300 text-gray-400 hover:bg-dark-200' %> transition-colors flex items-center gap-1">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4h13M3 8h9m-9 4h6m4 0l4-4m0 0l4 4m-4-4v12"/>
-                </svg>
-                Terlama
-              </a>
-            </div>
-          </div>
+        <% } %>
+
+        <div class="inline-flex rounded-xl p-1 bg-subtle border border-subtle self-start sm:self-auto" role="group" aria-label="Urutan chapter">
+          <a
+            href="?sort=desc"
+            class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors <%= detailSort === 'desc' ? 'bg-[var(--accent)] text-white shadow-sm' : 'text-secondary hover:text-primary' %>"
+          >
+            Terbaru
+          </a>
+          <a
+            href="?sort=asc"
+            class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors <%= detailSort === 'asc' ? 'bg-[var(--accent)] text-white shadow-sm' : 'text-secondary hover:text-primary' %>"
+          >
+            Terlama
+          </a>
         </div>
       </div>
-      
-      <!-- Chapter List Content -->
-      <div class="max-h-[600px] overflow-y-auto">
-        <% if (chapters.length === 0) { %>
-        <!-- No Chapters -->
-        <div class="p-8 text-center">
-          <svg class="w-16 h-16 text-gray-600 mx-auto mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
+    </div>
+
+    <div class="max-h-[640px] overflow-y-auto p-4 sm:p-5">
+      <% if (detailChapters.length === 0) { %>
+        <div class="py-12 text-center">
+          <svg class="w-12 h-12 text-muted mx-auto mb-3 opacity-60" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
           </svg>
-          <p class="text-gray-400">Belum ada chapter tersedia.</p>
+          <p class="text-secondary text-sm">Belum ada chapter tersedia.</p>
         </div>
-        <% } else { %>
-        
-        <!-- Chapter Items -->
-        <div class="divide-y divide-dark-100">
-          <% chapters.forEach(function(chapter) { %>
-          <% 
-            // Check if chapter is read
-            const isRead = readChapterIds && readChapterIds.includes(chapter.id);
-          %>
-          <a 
-            href="/comics/<%= comic.param %>/<%= chapter.param %>" 
-            data-chapter-param="<%= (chapter.param || '').toLowerCase() %>"
-            data-chapter-label="<%= (chapter.chapter_label || '').toLowerCase() %>"
-            class="chapter-item flex items-center justify-between p-4 <%= isRead ? 'bg-dark-300/30' : '' %> hover:bg-dark-300 transition-colors group">
-            <div class="flex items-center gap-3">
-              <!-- Chapter Icon -->
-              <div class="w-10 h-10 rounded-lg <%= isRead ? 'bg-green-600/20' : 'bg-dark-300' %> flex items-center justify-center group-hover:bg-neon-600/20 transition-colors">
-                <% if (isRead) { %>
-                <!-- Check icon for read chapters -->
-                <svg class="w-5 h-5 text-green-400 group-hover:text-neon-400 transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path>
-                </svg>
-                <% } else { %>
-                <!-- Book icon for unread chapters -->
-                <svg class="w-5 h-5 text-gray-400 group-hover:text-neon-400 transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path>
-                </svg>
-                <% } %>
-              </div>
-              
-              <!-- Chapter Info -->
-              <div>
-                <h3 class="text-white font-medium group-hover:text-neon-400 transition-colors <%= isRead ? 'opacity-70' : '' %>">
-                  <%= chapter.chapter_label %>
+      <% } else { %>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+          <% detailChapters.forEach(function (chapter) { %>
+            <% const isRead = detailReadIds.includes(chapter.id); %>
+            <a
+              href="/comics/<%= comic.param %>/<%= chapter.param %>"
+              data-chapter-param="<%= (chapter.param || '').toLowerCase() %>"
+              data-chapter-label="<%= (chapter.chapter_label || '').toLowerCase() %>"
+              class="chapter-item flex items-center justify-between gap-3 px-4 py-3 rounded-xl border transition-all group <%= isRead ? 'bg-subtle/60 border-subtle opacity-75 hover:opacity-100 hover:border-[var(--accent)]' : 'surface-elevated hover:border-[var(--accent)]' %>"
+            >
+              <div class="flex items-center gap-3 min-w-0">
+                <div class="chapter-icon-wrap w-9 h-9 rounded-lg flex-shrink-0 flex items-center justify-center transition-colors <%= isRead ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'bg-subtle text-secondary group-hover:bg-accent-soft group-hover:text-accent' %>">
                   <% if (isRead) { %>
-                  <span class="ml-2 text-xs text-green-400 font-normal">✓ Sudah dibaca</span>
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" />
+                    </svg>
+                  <% } else { %>
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
+                    </svg>
                   <% } %>
-                </h3>
-                <% if (chapter.release_date) { %>
-                <p class="text-xs text-gray-500">
-                  <%= new Date(chapter.release_date).toLocaleDateString('id-ID', { 
-                    day: 'numeric', 
-                    month: 'short', 
-                    year: 'numeric' 
-                  }) %>
-                </p>
-                <% } %>
+                </div>
+
+                <div class="min-w-0">
+                  <h3 class="text-sm font-medium text-primary truncate group-hover:text-accent transition-colors tabular-nums">
+                    <%= chapter.chapter_label %>
+                  </h3>
+                  <div class="flex items-center gap-2 mt-0.5 text-xs text-muted">
+                    <% if (chapter.release_date) { %>
+                      <span>
+                        <%= new Date(chapter.release_date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) %>
+                      </span>
+                    <% } %>
+                    <% if (isRead) { %>
+                      <span class="read-badge text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">Dibaca</span>
+                    <% } %>
+                  </div>
+                </div>
               </div>
-            </div>
-            
-            <!-- Arrow -->
-            <svg class="w-5 h-5 text-gray-500 group-hover:text-neon-400 transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>
-            </svg>
-          </a>
+
+              <svg class="w-4 h-4 text-muted flex-shrink-0 group-hover:text-accent group-hover:translate-x-0.5 transition-all" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
+              </svg>
+            </a>
           <% }); %>
         </div>
-        <div id="chapter-empty-filter" class="hidden p-8 text-center text-sm text-gray-400">
+
+        <div id="chapter-empty-filter" class="hidden py-10 text-center text-sm text-secondary">
           Tidak ada chapter yang cocok dengan pencarian.
         </div>
-        <% } %>
-      </div>
+      <% } %>
     </div>
-    
-    <!-- Back to List -->
-    <div class="mt-6 text-center">
-      <a href="/comics" class="text-gray-400 hover:text-neon-400 text-sm transition-colors">
-        &larr; Kembali ke Daftar Komik
-      </a>
-    </div>
-    
+  </div>
+
+  <!-- Back Link -->
+  <div class="text-center pt-1">
+    <a href="/comics" class="text-sm text-secondary hover:text-accent transition-colors">
+      &larr; Kembali ke Katalog Komik
+    </a>
   </div>
 </section>
 
-<!-- Chapter Search & Bookmark Toggle Scripts -->
+<!-- Synopsis, Chapter Filter & Bookmark Toggle Script -->
 <script>
-(function() {
+(function () {
   'use strict';
 
-  // Client-side chapter filter
-  const chapterSearch = document.getElementById('chapter-search');
-  const chapterEmpty = document.getElementById('chapter-empty-filter');
+  // Synopsis expand/collapse
+  var synopsisBtn = document.getElementById('synopsis-toggle-btn');
+  var synopsisEl = document.getElementById('comic-synopsis-text');
+  if (synopsisBtn && synopsisEl) {
+    synopsisBtn.addEventListener('click', function () {
+      var expanded = synopsisBtn.getAttribute('aria-expanded') === 'true';
+      synopsisEl.classList.toggle('line-clamp-4', expanded);
+      synopsisBtn.setAttribute('aria-expanded', expanded ? 'false' : 'true');
+      synopsisBtn.textContent = expanded ? 'Baca selengkapnya' : 'Sembunyikan';
+    });
+  }
+
+  // Client-side chapter search filter
+  var chapterSearch = document.getElementById('chapter-search');
+  var chapterEmpty = document.getElementById('chapter-empty-filter');
   if (chapterSearch) {
-    const items = Array.from(document.querySelectorAll('.chapter-item'));
-    chapterSearch.addEventListener('input', function() {
-      const q = this.value.trim().toLowerCase();
-      let visibleCount = 0;
-      items.forEach(function(item) {
-        const label = item.dataset.chapterLabel || item.textContent.toLowerCase();
-        const match = !q || label.includes(q);
+    var items = Array.from(document.querySelectorAll('.chapter-item'));
+    chapterSearch.addEventListener('input', function () {
+      var q = this.value.trim().toLowerCase();
+      var visibleCount = 0;
+      items.forEach(function (item) {
+        var label = item.dataset.chapterLabel || item.textContent.toLowerCase();
+        var match = !q || label.includes(q);
         item.classList.toggle('hidden', !match);
         if (match) visibleCount++;
       });
@@ -388,30 +398,50 @@
       }
     });
   }
-  
-  const bookmarkBtn = document.getElementById('bookmark-btn');
-  if (!bookmarkBtn) {
-    return;
+
+  // Liquid glass floating toast
+  function showMessage(text, type) {
+    var toast = document.createElement('div');
+    var accentBorder = type === 'success'
+      ? 'border-l-emerald-500'
+      : (type === 'error' ? 'border-l-red-500' : 'border-l-sky-500');
+    toast.className = 'glass-surface-strong fixed top-20 right-4 z-[70] px-4 py-3 rounded-xl border-l-4 text-sm font-medium text-primary transition-all duration-300 opacity-0 translate-y-2 ' + accentBorder;
+    toast.textContent = text;
+    document.body.appendChild(toast);
+
+    requestAnimationFrame(function () {
+      toast.classList.remove('opacity-0', 'translate-y-2');
+    });
+
+    setTimeout(function () {
+      toast.classList.add('opacity-0', 'translate-y-2');
+      setTimeout(function () {
+        toast.remove();
+      }, 300);
+    }, 3000);
   }
-  
-  const bookmarkText = document.getElementById('bookmark-text');
-  const bookmarkIcon = bookmarkBtn.querySelector('svg');
-  
-  bookmarkBtn.addEventListener('click', async function(e) {
+
+  // Bookmark toggle (POST / DELETE /api/bookmarks/:comicParam)
+  var bookmarkBtn = document.getElementById('bookmark-btn');
+  if (!bookmarkBtn) return;
+
+  var bookmarkText = document.getElementById('bookmark-text');
+  var bookmarkIcon = bookmarkBtn.querySelector('svg');
+
+  bookmarkBtn.addEventListener('click', async function (e) {
     e.preventDefault();
     e.stopPropagation();
-    
-    const comicParam = this.dataset.comicParam;
-    const isBookmarked = this.dataset.bookmarked === 'true';
-    
-    // Disable button during request
+
+    var comicParam = this.dataset.comicParam;
+    var isBookmarked = this.dataset.bookmarked === 'true';
+
     this.disabled = true;
-    this.style.opacity = '0.6';
+    this.style.opacity = '0.65';
     this.style.cursor = 'wait';
-    
+
     try {
-      const apiUrl = `/api/bookmarks/${encodeURIComponent(comicParam)}`;
-      const response = await fetch(apiUrl, {
+      var apiUrl = '/api/bookmarks/' + encodeURIComponent(comicParam);
+      var response = await fetch(apiUrl, {
         method: isBookmarked ? 'DELETE' : 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -419,107 +449,86 @@
         },
         credentials: 'same-origin'
       });
-      
+
       if (!response.ok) {
-        const errorText = await response.text();
-        throw new Error(`HTTP ${response.status}: ${errorText}`);
+        var errorText = await response.text();
+        throw new Error('HTTP ' + response.status + ': ' + errorText);
       }
-      
-      const data = await response.json();
-      
+
+      var data = await response.json();
+
       if (data.status === 'success') {
-        const newIsBookmarked = !isBookmarked;
-        this.dataset.bookmarked = newIsBookmarked.toString();
-        
-        if (newIsBookmarked) {
-          this.classList.remove('bg-dark-300', 'text-gray-300');
-          this.classList.add('bg-neon-600', 'text-white');
-          bookmarkText.textContent = 'Bookmarked';
-          bookmarkIcon.setAttribute('fill', 'currentColor');
+        var nextState = !isBookmarked;
+        this.dataset.bookmarked = nextState.toString();
+
+        if (nextState) {
+          this.classList.remove('btn-glass');
+          this.classList.add('btn-primary');
+          if (bookmarkText) bookmarkText.textContent = 'Bookmarked';
+          if (bookmarkIcon) bookmarkIcon.setAttribute('fill', 'currentColor');
           this.title = 'Hapus dari bookmark';
-          showMessage('✓ Ditambahkan ke bookmark', 'success');
+          showMessage('Ditambahkan ke bookmark', 'success');
         } else {
-          this.classList.remove('bg-neon-600', 'text-white');
-          this.classList.add('bg-dark-300', 'text-gray-300');
-          bookmarkText.textContent = 'Bookmark';
-          bookmarkIcon.setAttribute('fill', 'none');
+          this.classList.remove('btn-primary');
+          this.classList.add('btn-glass');
+          if (bookmarkText) bookmarkText.textContent = 'Bookmark';
+          if (bookmarkIcon) bookmarkIcon.setAttribute('fill', 'none');
           this.title = 'Tambahkan ke bookmark';
           showMessage('Dihapus dari bookmark', 'info');
         }
       } else {
         showMessage(data.message || 'Terjadi kesalahan', 'error');
       }
-      
     } catch (error) {
       console.error('Gagal memproses bookmark:', error);
-      showMessage('Gagal memproses bookmark: ' + error.message, 'error');
+      showMessage('Gagal memproses bookmark', 'error');
     } finally {
       this.disabled = false;
       this.style.opacity = '1';
       this.style.cursor = 'pointer';
     }
   });
-  
-  function showMessage(text, type = 'info') {
-    const messageEl = document.createElement('div');
-    messageEl.style.cssText = `
-      position: fixed;
-      top: 1rem;
-      right: 1rem;
-      z-index: 9999;
-      padding: 1rem 1.5rem;
-      border-radius: 0.5rem;
-      box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);
-      font-weight: 500;
-      transition: opacity 0.3s ease;
-      ${type === 'success' ? 'background-color: #16a34a; color: white;' :
-        type === 'error' ? 'background-color: #dc2626; color: white;' :
-        'background-color: #2563eb; color: white;'}
-    `;
-    messageEl.textContent = text;
-    
-    document.body.appendChild(messageEl);
-    
-    setTimeout(() => {
-      messageEl.style.opacity = '0';
-      setTimeout(() => messageEl.remove(), 300);
-    }, 3000);
-  }
 })();
 </script>
 
-<% if (!user) { %>
-<script src="/js/guestHistory.js"></script>
-<script>
-document.addEventListener('DOMContentLoaded', function() {
-  if (!window.AFGuestHistory) return;
-  const slot = document.getElementById('guest-resume-slot');
-  if (!slot) return;
-  const comicParam = slot.dataset.comicParam || '';
-  const entry = window.AFGuestHistory.getByComic(comicParam);
-  if (!entry) return;
+<% if (!detailUser) { %>
+  <script src="/js/guestHistory.js"></script>
+  <script>
+  document.addEventListener('DOMContentLoaded', function () {
+    if (!window.AFGuestHistory) return;
+    var slot = document.getElementById('guest-resume-slot');
+    if (!slot) return;
+    var comicParam = slot.dataset.comicParam || '';
+    var entry = window.AFGuestHistory.getByComic(comicParam);
+    if (!entry) return;
 
-  const link = document.createElement('a');
-  link.href = '/comics/' + encodeURIComponent(comicParam) + '/' + encodeURIComponent(entry.chapterParam);
-  link.className = 'inline-flex items-center gap-2 px-6 py-3 bg-emerald-600 text-white rounded-lg font-semibold hover:bg-emerald-700 transition-colors';
-  link.textContent = 'Lanjutkan: ' + (entry.chapterLabel || entry.chapterParam);
-  slot.appendChild(link);
+    var link = document.createElement('a');
+    link.href = '/comics/' + encodeURIComponent(comicParam) + '/' + encodeURIComponent(entry.chapterParam);
+    link.className = 'inline-flex items-center justify-center gap-2 min-h-[46px] px-5 rounded-xl text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition-colors';
+    link.textContent = 'Lanjutkan: ' + (entry.chapterLabel || entry.chapterParam);
+    slot.appendChild(link);
 
-  if (Array.isArray(entry.readChapters) && entry.readChapters.length > 0) {
-    const readSet = new Set(entry.readChapters.map(function(s) { return String(s).toLowerCase(); }));
-    document.querySelectorAll('.chapter-item').forEach(function(item) {
-      const chParam = (item.dataset.chapterParam || '').toLowerCase();
-      if (!readSet.has(chParam)) return;
-      item.classList.add('bg-dark-300/30');
-      const heading = item.querySelector('h3');
-      if (heading && !heading.querySelector('.guest-read-badge')) {
-        const badge = document.createElement('span');
-        badge.className = 'guest-read-badge ml-2 text-xs text-green-400 font-normal';
-        badge.textContent = '✓ Sudah dibaca';
-        heading.appendChild(badge);
-      }
-    });
-  }
-});
-</script>
+    if (Array.isArray(entry.readChapters) && entry.readChapters.length > 0) {
+      var readSet = new Set(entry.readChapters.map(function (s) { return String(s).toLowerCase(); }));
+      document.querySelectorAll('.chapter-item').forEach(function (item) {
+        var chParam = (item.dataset.chapterParam || '').toLowerCase();
+        if (!readSet.has(chParam)) return;
+        item.classList.remove('surface-elevated');
+        item.classList.add('bg-subtle/60', 'border-subtle', 'opacity-75');
+        var iconWrap = item.querySelector('.chapter-icon-wrap');
+        if (iconWrap) {
+          iconWrap.classList.remove('bg-subtle', 'text-secondary');
+          iconWrap.classList.add('bg-emerald-500/15', 'text-emerald-600', 'dark:text-emerald-400');
+        }
+        var metaRow = item.querySelector('.text-xs.text-muted');
+        if (metaRow && !metaRow.querySelector('.guest-read-badge')) {
+          var badge = document.createElement('span');
+          badge.className = 'guest-read-badge text-[11px] font-semibold text-emerald-600 dark:text-emerald-400';
+          badge.textContent = 'Dibaca';
+          metaRow.appendChild(badge);
+        }
+      });
+    }
+  });
+  </script>
 <% } %>

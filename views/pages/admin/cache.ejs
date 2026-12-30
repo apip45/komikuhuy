@@ -1,296 +1,306 @@
-<%# Admin Cache Monitor Page %>
+<%# Admin Cache Monitor Page (Cobalt Glass Editorial) %>
 
 <%
-  // Pre-compute health badge classes to avoid whitespace bugs from EJS inside class=""
-  const hStatus = healthInfo.status || 'healthy';
+  const hStatus = (typeof healthInfo !== 'undefined' && healthInfo && healthInfo.status) ? healthInfo.status : 'healthy';
   const badgeClass = hStatus === 'healthy'
-    ? 'bg-green-500/20 text-green-400 border-green-500/30'
-    : hStatus === 'warning'
-    ? 'bg-yellow-500/20 text-yellow-400 border-yellow-500/30'
-    : 'bg-red-500/20 text-red-400 border-red-500/30';
-  const dotClass = hStatus === 'healthy' ? 'bg-green-400'
-    : hStatus === 'warning' ? 'bg-yellow-400' : 'bg-red-400';
+    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35'
+    : (hStatus === 'warning'
+      ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/35'
+      : 'bg-red-500/15 text-red-700 dark:text-red-300 border-red-500/35');
+  const dotClass = hStatus === 'healthy' ? 'bg-emerald-500'
+    : (hStatus === 'warning' ? 'bg-amber-500' : 'bg-red-500');
   const badgeLabel = hStatus.charAt(0).toUpperCase() + hStatus.slice(1);
 
-  const tiers  = (cacheStats && cacheStats.tiers)   ? cacheStats.tiers   : null;
-  const overall= (cacheStats && cacheStats.overall)  ? cacheStats.overall : null;
-  const mem    = (cacheStats && cacheStats.memory)   ? cacheStats.memory  : null;
+  const safeStats = (typeof cacheStats !== 'undefined' && cacheStats) ? cacheStats : {};
+  const tiers = safeStats.tiers || null;
+  const overall = safeStats.overall || null;
+  const mem = safeStats.memory || null;
 
   function tierRate(t) {
     if (!tiers || !tiers[t]) return '0.0';
     const h = tiers[t].hits, m = tiers[t].misses;
     return (h + m) > 0 ? ((h / (h + m)) * 100).toFixed(1) : '0.0';
   }
-  const memPct      = mem ? Math.min(Math.round((mem.heapUsed / mem.heapTotal) * 100), 100) : 0;
-  const memBarColor = memPct > 80 ? '#ef4444' : memPct > 60 ? '#f59e0b' : '#0d87ff';
+  const memPct = mem && mem.heapTotal ? Math.min(Math.round((mem.heapUsed / mem.heapTotal) * 100), 100) : 0;
+  const memBarColor = memPct > 80 ? '#ef4444' : (memPct > 60 ? '#f59e0b' : 'var(--accent)');
+  const hrPct = overall ? parseFloat(overall.hitRate) : 0;
+  const hrColor = hrPct >= 70 ? '#10b981' : (hrPct >= 40 ? '#d97706' : '#ef4444');
 %>
 
 <style>
-  /* Spin animation – Tailwind CDN's JIT won't catch dynamically-added animate-spin */
   @keyframes cache-spin { to { transform: rotate(360deg); } }
   .is-spinning { animation: cache-spin 0.7s linear infinite; }
-  /* Smooth bar transitions */
   .hit-bar { transition: width 0.4s ease; }
-  /* Key-list scrollbar */
   .key-list::-webkit-scrollbar { width: 4px; }
-  .key-list::-webkit-scrollbar-thumb { background: #1e3a5f; border-radius: 2px; }
+  .key-list::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 2px; }
 </style>
 
-<!-- ============================================================
-     Header
-     ============================================================ -->
-<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-  <div>
-    <h2 class="text-2xl font-bold text-white flex items-center gap-2">
-      <svg class="w-7 h-7 text-neon-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2m-2-4h.01M17 16h.01"/>
-      </svg>
-      Cache Monitor
-    </h2>
-    <p class="text-gray-400 text-sm mt-1">Real-time statistics and cache management</p>
-  </div>
-  <div class="flex items-center gap-3 flex-wrap">
-    <!-- Health Badge: uses pre-computed variable to avoid EJS-in-class whitespace bugs -->
-    <span id="healthBadge" class="px-3 py-1 rounded-full text-xs font-semibold border <%= badgeClass %>">
-      <span class="inline-block w-2 h-2 rounded-full mr-1 pulse-dot <%= dotClass %>"></span><%= badgeLabel %>
-    </span>
-    <!-- Auto-refresh toggle: controlled via JS (inline style avoids Tailwind CDN peer issues) -->
-    <label class="flex items-center gap-2 cursor-pointer select-none" title="Toggle auto-refresh">
-      <div class="relative w-10 h-5">
-        <input id="autoRefreshToggle" type="checkbox" class="sr-only" checked>
-        <div id="toggleTrack" class="absolute inset-0 rounded-full" style="background:#0d87ff;transition:background 0.2s"></div>
-        <div id="toggleThumb" class="absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full" style="transform:translateX(20px);transition:transform 0.2s ease"></div>
-      </div>
-      <span class="text-gray-400 text-xs whitespace-nowrap">Auto refresh</span>
-    </label>
-    <!-- Manual refresh -->
-    <button onclick="refreshStats()" class="flex items-center gap-1.5 px-3 py-1.5 bg-neon-600/20 hover:bg-neon-600/30 border border-neon-600/40 rounded-lg text-neon-400 text-sm transition-all">
-      <svg id="refreshIcon" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
-      </svg>
-      Refresh
-    </button>
-  </div>
-</div>
-
-<!-- Warnings (if any) -->
-<% if (healthInfo.warnings && healthInfo.warnings.length > 0) { %>
-<div class="mb-6 p-4 bg-yellow-900/30 border border-yellow-500/40 rounded-xl">
-  <div class="flex items-center gap-2 mb-2">
-    <svg class="w-5 h-5 text-yellow-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
-    </svg>
-    <span class="text-yellow-400 font-semibold text-sm">Cache Warnings</span>
-  </div>
-  <ul class="space-y-1">
-    <% healthInfo.warnings.forEach(w => { %>
-    <li class="text-yellow-300 text-sm">• <%= w %></li>
-    <% }) %>
-  </ul>
-</div>
-<% } %>
-
-<!-- Overview Stats -->
-<div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-5">
-
-  <div class="card rounded-xl p-5">
-    <p class="text-xs text-gray-500 uppercase tracking-wider mb-2">Total Keys</p>
-    <p class="text-3xl font-bold text-white leading-none" id="stat-totalKeys"><%= overall ? overall.totalKeys : 0 %></p>
-    <p class="text-xs text-gray-600 mt-1">across all tiers</p>
-  </div>
-
-  <div class="card rounded-xl p-5">
-    <p class="text-xs text-gray-500 uppercase tracking-wider mb-2">Hit Rate</p>
-    <%
-      const hrPct = overall ? parseFloat(overall.hitRate) : 0;
-      const hrColor = hrPct >= 70 ? '#4ade80' : hrPct >= 40 ? '#facc15' : '#f87171';
-    %>
-    <p class="text-3xl font-bold leading-none" id="stat-hitRate" style="color:<%= hrColor %>"><%= overall ? overall.hitRate : '0%' %></p>
-    <p class="text-xs text-gray-600 mt-1">overall efficiency</p>
-  </div>
-
-  <div class="card rounded-xl p-5">
-    <p class="text-xs text-gray-500 uppercase tracking-wider mb-2">Total Hits</p>
-    <p class="text-3xl font-bold text-neon-400 leading-none" id="stat-totalHits"><%= overall ? overall.totalHits.toLocaleString() : 0 %></p>
-    <p class="text-xs text-gray-600 mt-1">cache served</p>
-  </div>
-
-  <div class="card rounded-xl p-5">
-    <p class="text-xs text-gray-500 uppercase tracking-wider mb-2">Total Misses</p>
-    <p class="text-3xl font-bold text-red-400 leading-none" id="stat-totalMisses"><%= overall ? overall.totalMisses.toLocaleString() : 0 %></p>
-    <p class="text-xs text-gray-600 mt-1">db fetch required</p>
-  </div>
-
-</div>
-
-<!-- Memory -->
-<div class="card rounded-xl p-5 mb-5">
-  <div class="flex items-center justify-between mb-4">
-    <h3 class="text-sm font-semibold text-white flex items-center gap-2">
-      <svg class="w-4 h-4 text-neon-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3H5a2 2 0 00-2 2v4m6-6h10a2 2 0 012 2v4M9 3v18m0 0h10a2 2 0 002-2V9M9 21H5a2 2 0 01-2-2V9m0 0h18"/>
-      </svg>
-      Server Memory
-    </h3>
-    <span class="text-xs text-gray-600">process.memoryUsage()</span>
-  </div>
-  <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
-    <div class="bg-dark-300 rounded-lg p-3">
-      <p class="text-xs text-gray-500 mb-1">Heap Used</p>
-      <p class="text-lg font-bold text-white" id="mem-heapUsed"><%= mem ? mem.heapUsed + ' MB' : 'N/A' %></p>
+<div class="space-y-6">
+  <!-- Header -->
+  <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+    <div>
+      <h2 class="font-display text-2xl sm:text-3xl font-extrabold text-primary">Cache Monitor</h2>
+      <p class="text-secondary text-sm mt-1">Statistik real-time 3-tier cache (HOT / WARM / COLD) dan kontrol invalidasi.</p>
     </div>
-    <div class="bg-dark-300 rounded-lg p-3">
-      <p class="text-xs text-gray-500 mb-1">Heap Total</p>
-      <p class="text-lg font-bold text-gray-300" id="mem-heapTotal"><%= mem ? mem.heapTotal + ' MB' : 'N/A' %></p>
-    </div>
-    <div class="bg-dark-300 rounded-lg p-3">
-      <p class="text-xs text-gray-500 mb-1">RSS</p>
-      <p class="text-lg font-bold text-gray-300" id="mem-rss"><%= mem ? mem.rss + ' MB' : 'N/A' %></p>
-    </div>
-    <div class="bg-dark-300 rounded-lg p-3">
-      <p class="text-xs text-gray-500 mb-1">External</p>
-      <p class="text-lg font-bold text-gray-300" id="mem-external"><%= mem ? mem.external + ' MB' : 'N/A' %></p>
-    </div>
-  </div>
-  <!-- Memory bar (inline style avoids Tailwind CDN dynamic-class issues) -->
-  <div>
-    <div class="flex justify-between text-xs text-gray-500 mb-1">
-      <span>Heap utilization</span>
-      <span id="mem-pct"><%= memPct %>%</span>
-    </div>
-    <div class="h-2.5 bg-dark-100 rounded-full overflow-hidden">
-      <div id="mem-bar" class="h-full rounded-full" style="width:<%= memPct %>%;background-color:<%= memBarColor %>;transition:width 0.4s ease"></div>
-    </div>
-    <p class="text-xs text-gray-600 mt-1"><%= mem ? mem.heapUsed + ' MB used of ' + mem.heapTotal + ' MB total' : '' %></p>
-  </div>
-</div>
 
-<!-- Per-Tier Stats -->
-<div class="grid grid-cols-1 md:grid-cols-3 gap-5 mb-5">
+    <div class="flex flex-wrap items-center gap-3">
+      <span id="healthBadge" class="px-3 py-1 rounded-full text-xs font-semibold border <%= badgeClass %>">
+        <span class="inline-block w-2 h-2 rounded-full mr-1.5 pulse-dot <%= dotClass %>"></span><%= badgeLabel %>
+      </span>
 
-<% [
-  { id:'hot',  label:'HOT',  color:'#f87171', border:'border-red-500/30',    btnCls:'bg-red-500/10 hover:bg-red-500/20 border-red-500/30 text-red-400',     tag:'30 min TTL · 30 max',  max:30  },
-  { id:'warm', label:'WARM', color:'#facc15', border:'border-yellow-500/30', btnCls:'bg-yellow-500/10 hover:bg-yellow-500/20 border-yellow-500/30 text-yellow-400', tag:'30 min TTL · 100 max', max:100 },
-  { id:'cold', label:'COLD', color:'#60a5fa', border:'border-blue-500/30',   btnCls:'bg-blue-500/10 hover:bg-blue-500/20 border-blue-500/30 text-blue-400',   tag:'24 hr TTL · 100 max',  max:100 }
-].forEach(function(tc) {
-  const td = tiers ? tiers[tc.id] : { keys:0, hits:0, misses:0 };
-  const rate = parseFloat(tierRate(tc.id));
-  const fillPct = Math.min(Math.round((td.keys / tc.max) * 100), 100);
-  const fillColor = fillPct > 80 ? '#ef4444' : fillPct > 50 ? '#f59e0b' : '#0d87ff';
-%>
-  <div class="card rounded-xl p-5 border <%= tc.border %>">
-    <div class="flex items-center justify-between mb-4">
-      <div class="flex items-center gap-2">
-        <span class="w-3 h-3 rounded-full" style="background:<%= tc.color %>"></span>
-        <h3 class="font-bold text-white"><%= tc.label %> Cache</h3>
-      </div>
-      <span class="text-xs text-gray-500 bg-dark-300 px-2 py-0.5 rounded"><%= tc.tag %></span>
-    </div>
-    <div class="space-y-2.5 mb-4">
-      <div class="flex justify-between items-center text-sm">
-        <span class="text-gray-400">Keys stored</span>
-        <span class="font-semibold text-white" id="<%= tc.id %>-keys"><%= td.keys %> / <%= tc.max %></span>
-      </div>
-      <div class="flex justify-between items-center text-sm">
-        <span class="text-gray-400">Hits</span>
-        <span class="font-semibold text-green-400" id="<%= tc.id %>-hits"><%= td.hits.toLocaleString() %></span>
-      </div>
-      <div class="flex justify-between items-center text-sm">
-        <span class="text-gray-400">Misses</span>
-        <span class="font-semibold text-red-400" id="<%= tc.id %>-misses"><%= td.misses.toLocaleString() %></span>
-      </div>
-    </div>
-    <!-- Hit rate bar -->
-    <div class="mb-3">
-      <div class="flex justify-between text-xs text-gray-500 mb-1">
-        <span>Hit rate</span>
-        <span id="<%= tc.id %>-rate" class="font-semibold" style="color:<%= tc.color %>"><%= rate.toFixed(1) %>%</span>
-      </div>
-      <div class="h-1.5 bg-dark-100 rounded-full overflow-hidden">
-        <div id="<%= tc.id %>-ratebar" class="h-full rounded-full" style="width:<%= rate %>%;background-color:<%= tc.color %>;transition:width 0.4s ease"></div>
-      </div>
-    </div>
-    <!-- Capacity bar -->
-    <div class="mb-4">
-      <div class="flex justify-between text-xs text-gray-500 mb-1">
-        <span>Capacity</span>
-        <span id="<%= tc.id %>-fillpct"><%= fillPct %>%</span>
-      </div>
-      <div class="h-1.5 bg-dark-100 rounded-full overflow-hidden">
-        <div id="<%= tc.id %>-fillbar" class="h-full rounded-full" style="width:<%= fillPct %>%;background-color:<%= fillColor %>;transition:width 0.4s ease"></div>
-      </div>
-    </div>
-    <button onclick="clearTier('<%= tc.id %>')" class="w-full py-1.5 text-xs rounded-lg border transition-all <%= tc.btnCls %>">
-      Clear <%= tc.label %> Cache
-    </button>
-    <div class="mt-3">
-      <button id="keysToggleBtn-<%= tc.id %>" onclick="toggleKeys('<%= tc.id %>')" class="text-xs text-gray-500 hover:text-gray-300 transition-colors">▶ Show keys</button>
-      <ul id="keys-<%= tc.id %>" class="hidden mt-1.5 max-h-36 overflow-y-auto space-y-1 key-list"></ul>
-    </div>
-  </div>
-<% }) %>
+      <label class="flex items-center gap-2 cursor-pointer select-none" title="Toggle auto-refresh">
+        <span class="relative w-10 h-5 block">
+          <input id="autoRefreshToggle" type="checkbox" class="sr-only" checked>
+          <span id="toggleTrack" class="absolute inset-0 rounded-full block" style="background: var(--accent); transition: background 0.2s;"></span>
+          <span id="toggleThumb" class="absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow-sm block" style="transform: translateX(20px); transition: transform 0.2s ease;"></span>
+        </span>
+        <span class="text-secondary text-xs font-medium whitespace-nowrap">Auto refresh</span>
+      </label>
 
-</div>
-
-<!-- Cache Management Tools -->
-<div class="grid grid-cols-1 md:grid-cols-2 gap-5 mb-5">
-
-  <!-- Clear by Pattern -->
-  <div class="card rounded-xl p-5">
-    <h3 class="font-semibold text-white mb-1 flex items-center gap-2">
-      <svg class="w-5 h-5 text-neon-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
-      </svg>
-      Clear by Pattern
-    </h3>
-    <p class="text-gray-500 text-xs mb-3">Clears all keys containing the given substring, across all tiers.</p>
-    <div class="flex gap-2 mb-3">
-      <input id="patternInput" type="text" placeholder="e.g. comic:123 or chapter:"
-        class="flex-1 bg-dark-300 border border-dark-100 focus:border-neon-600 text-gray-200 text-sm rounded-lg px-3 py-2 outline-none placeholder-gray-600 transition-colors">
-      <button onclick="clearPattern()" class="px-4 py-2 bg-neon-600/20 hover:bg-neon-600/30 border border-neon-600/40 text-neon-400 text-sm rounded-lg transition-all whitespace-nowrap font-medium">
-        Clear
+      <button type="button" onclick="refreshStats()" class="btn-glass h-9 px-3.5 rounded-xl text-xs font-semibold">
+        <svg id="refreshIcon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" />
+        </svg>
+        <span>Refresh</span>
       </button>
     </div>
-    <div class="flex flex-wrap items-center gap-2">
-      <span class="text-xs text-gray-600">Quick fill:</span>
-      <% ['comic:', 'comics:list', 'chapter:', 'homepage:', 'genres:'].forEach(function(p) { %>
-      <button onclick="setPattern('<%= p %>')" class="text-xs text-neon-400 hover:text-neon-300 bg-dark-300 hover:bg-dark-200 px-2 py-0.5 rounded transition-colors font-mono"><%= p %></button>
-      <% }) %>
+  </div>
+
+  <!-- Warnings -->
+  <% if (typeof healthInfo !== 'undefined' && healthInfo && healthInfo.warnings && healthInfo.warnings.length > 0) { %>
+    <div class="p-4 rounded-2xl border border-amber-500/35 bg-amber-500/10 space-y-2">
+      <div class="flex items-center gap-2">
+        <svg class="w-4 h-4 text-amber-600 dark:text-amber-400 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
+        </svg>
+        <span class="text-amber-700 dark:text-amber-300 font-semibold text-sm">Peringatan Cache</span>
+      </div>
+      <ul class="space-y-1 text-xs text-amber-800 dark:text-amber-200 list-disc list-inside">
+        <% healthInfo.warnings.forEach(function (w) { %>
+          <li><%= w %></li>
+        <% }); %>
+      </ul>
+    </div>
+  <% } %>
+
+  <!-- Overview Stats -->
+  <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+    <div class="surface-card rounded-2xl p-5">
+      <p class="text-xs text-muted font-medium mb-2">Total Keys</p>
+      <p class="font-display text-3xl font-extrabold text-primary leading-none tabular-nums" id="stat-totalKeys"><%= overall ? overall.totalKeys : 0 %></p>
+      <p class="text-xs text-muted mt-1.5">di seluruh tier</p>
+    </div>
+
+    <div class="surface-card rounded-2xl p-5">
+      <p class="text-xs text-muted font-medium mb-2">Hit Rate</p>
+      <p class="font-display text-3xl font-extrabold leading-none tabular-nums" id="stat-hitRate" style="color: <%= hrColor %>;"><%= overall ? overall.hitRate : '0%' %></p>
+      <p class="text-xs text-muted mt-1.5">efisiensi keseluruhan</p>
+    </div>
+
+    <div class="surface-card rounded-2xl p-5">
+      <p class="text-xs text-muted font-medium mb-2">Total Hits</p>
+      <p class="font-display text-3xl font-extrabold text-accent leading-none tabular-nums" id="stat-totalHits"><%= overall ? overall.totalHits.toLocaleString('id-ID') : 0 %></p>
+      <p class="text-xs text-muted mt-1.5">dilayani dari cache</p>
+    </div>
+
+    <div class="surface-card rounded-2xl p-5">
+      <p class="text-xs text-muted font-medium mb-2">Total Misses</p>
+      <p class="font-display text-3xl font-extrabold text-red-500 dark:text-red-400 leading-none tabular-nums" id="stat-totalMisses"><%= overall ? overall.totalMisses.toLocaleString('id-ID') : 0 %></p>
+      <p class="text-xs text-muted mt-1.5">ambil dari database</p>
     </div>
   </div>
 
-  <!-- Flush All -->
-  <div class="card rounded-xl p-5 border border-red-500/20">
-    <h3 class="font-semibold text-white mb-1 flex items-center gap-2">
-      <svg class="w-5 h-5 text-red-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
-      </svg>
-      Flush All Caches
-    </h3>
-    <p class="text-gray-500 text-xs mb-4">Removes every entry from HOT + WARM + COLD. Use with caution — site performance will temporarily drop until caches warm back up.</p>
-    <button onclick="flushAll()" class="w-full py-2.5 bg-red-500/10 hover:bg-red-500/20 border border-red-500/40 text-red-400 font-semibold text-sm rounded-lg transition-all">
-      ⚠ Flush All Caches
-    </button>
+  <!-- Server Memory -->
+  <div class="surface-card rounded-2xl p-5 space-y-4">
+    <div class="flex items-center justify-between gap-2">
+      <h3 class="font-display text-base font-bold text-primary">Memori Server</h3>
+      <span class="font-mono text-xs text-muted">process.memoryUsage()</span>
+    </div>
+
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div class="surface-elevated rounded-xl p-3.5">
+        <p class="text-xs text-muted mb-1">Heap Used</p>
+        <p class="font-mono text-base font-bold text-primary tabular-nums" id="mem-heapUsed"><%= mem ? mem.heapUsed + ' MB' : 'N/A' %></p>
+      </div>
+      <div class="surface-elevated rounded-xl p-3.5">
+        <p class="text-xs text-muted mb-1">Heap Total</p>
+        <p class="font-mono text-base font-bold text-secondary tabular-nums" id="mem-heapTotal"><%= mem ? mem.heapTotal + ' MB' : 'N/A' %></p>
+      </div>
+      <div class="surface-elevated rounded-xl p-3.5">
+        <p class="text-xs text-muted mb-1">RSS</p>
+        <p class="font-mono text-base font-bold text-secondary tabular-nums" id="mem-rss"><%= mem ? mem.rss + ' MB' : 'N/A' %></p>
+      </div>
+      <div class="surface-elevated rounded-xl p-3.5">
+        <p class="text-xs text-muted mb-1">External</p>
+        <p class="font-mono text-base font-bold text-secondary tabular-nums" id="mem-external"><%= mem ? mem.external + ' MB' : 'N/A' %></p>
+      </div>
+    </div>
+
+    <div class="space-y-1.5">
+      <div class="flex justify-between text-xs text-secondary">
+        <span>Utilisasi Heap</span>
+        <span id="mem-pct" class="font-mono font-semibold text-primary tabular-nums"><%= memPct %>%</span>
+      </div>
+      <div class="h-2 bg-subtle rounded-full overflow-hidden">
+        <div id="mem-bar" class="h-full rounded-full" style="width: <%= memPct %>%; background-color: <%= memBarColor %>; transition: width 0.4s ease;"></div>
+      </div>
+      <% if (mem) { %>
+        <p class="text-xs text-muted font-mono tabular-nums"><%= mem.heapUsed %> MB / <%= mem.heapTotal %> MB</p>
+      <% } %>
+    </div>
   </div>
 
+  <!-- Per-Tier Stats -->
+  <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+    <% [
+      { id: 'hot',  label: 'HOT',  color: '#f87171', tag: '30m TTL · 30 max',  max: 30  },
+      { id: 'warm', label: 'WARM', color: '#f59e0b', tag: '30m TTL · 100 max', max: 100 },
+      { id: 'cold', label: 'COLD', color: '#0d87ff', tag: '24h TTL · 100 max', max: 100 }
+    ].forEach(function (tc) {
+      const td = tiers ? tiers[tc.id] : { keys: 0, hits: 0, misses: 0 };
+      const rate = parseFloat(tierRate(tc.id));
+      const fillPct = Math.min(Math.round((td.keys / tc.max) * 100), 100);
+      const fillColor = fillPct > 80 ? '#ef4444' : (fillPct > 50 ? '#f59e0b' : 'var(--accent)');
+    %>
+      <div class="surface-card rounded-2xl p-5 flex flex-col gap-4">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full" style="background: <%= tc.color %>;"></span>
+            <h3 class="font-display font-bold text-primary"><%= tc.label %> Cache</h3>
+          </div>
+          <span class="text-[11px] font-mono text-muted bg-subtle px-2 py-0.5 rounded-md"><%= tc.tag %></span>
+        </div>
+
+        <dl class="space-y-2 text-sm">
+          <div class="flex justify-between">
+            <dt class="text-secondary">Keys</dt>
+            <dd class="font-mono font-semibold text-primary tabular-nums" id="<%= tc.id %>-keys"><%= td.keys %> / <%= tc.max %></dd>
+          </div>
+          <div class="flex justify-between">
+            <dt class="text-secondary">Hits</dt>
+            <dd class="font-mono font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums" id="<%= tc.id %>-hits"><%= td.hits.toLocaleString('id-ID') %></dd>
+          </div>
+          <div class="flex justify-between">
+            <dt class="text-secondary">Misses</dt>
+            <dd class="font-mono font-semibold text-red-500 dark:text-red-400 tabular-nums" id="<%= tc.id %>-misses"><%= td.misses.toLocaleString('id-ID') %></dd>
+          </div>
+        </dl>
+
+        <div class="space-y-2.5">
+          <div>
+            <div class="flex justify-between text-xs text-muted mb-1">
+              <span>Hit rate</span>
+              <span id="<%= tc.id %>-rate" class="font-mono font-semibold tabular-nums" style="color: <%= tc.color %>;"><%= rate.toFixed(1) %>%</span>
+            </div>
+            <div class="h-1.5 bg-subtle rounded-full overflow-hidden">
+              <div id="<%= tc.id %>-ratebar" class="h-full rounded-full" style="width: <%= rate %>%; background-color: <%= tc.color %>; transition: width 0.4s ease;"></div>
+            </div>
+          </div>
+
+          <div>
+            <div class="flex justify-between text-xs text-muted mb-1">
+              <span>Kapasitas</span>
+              <span id="<%= tc.id %>-fillpct" class="font-mono tabular-nums"><%= fillPct %>%</span>
+            </div>
+            <div class="h-1.5 bg-subtle rounded-full overflow-hidden">
+              <div id="<%= tc.id %>-fillbar" class="h-full rounded-full" style="width: <%= fillPct %>%; background-color: <%= fillColor %>; transition: width 0.4s ease;"></div>
+            </div>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onclick="clearTier('<%= tc.id %>')"
+          class="btn-glass w-full h-9 rounded-xl text-xs font-semibold hover:text-red-500 dark:hover:text-red-400 hover:border-red-500/40"
+        >
+          Clear <%= tc.label %> Cache
+        </button>
+
+        <div>
+          <button
+            type="button"
+            id="keysToggleBtn-<%= tc.id %>"
+            onclick="toggleKeys('<%= tc.id %>')"
+            class="text-xs font-medium text-secondary hover:text-accent transition-colors"
+          >
+            &#9654; Show keys
+          </button>
+          <ul id="keys-<%= tc.id %>" class="hidden mt-2 max-h-36 overflow-y-auto space-y-1 key-list"></ul>
+        </div>
+      </div>
+    <% }); %>
+  </div>
+
+  <!-- Cache Management Tools -->
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+    <!-- Clear by Pattern -->
+    <div class="surface-card rounded-2xl p-5 space-y-3">
+      <div>
+        <h3 class="font-display text-base font-bold text-primary">Clear by Pattern</h3>
+        <p class="text-secondary text-xs mt-1">Hapus semua key yang mengandung substring tertentu di seluruh tier.</p>
+      </div>
+
+      <div class="flex gap-2">
+        <input
+          id="patternInput"
+          type="text"
+          placeholder="contoh: comic:123 atau chapter:"
+          class="input-field flex-1 h-10 px-3.5 rounded-xl text-sm font-mono"
+        >
+        <button type="button" onclick="clearPattern()" class="btn-primary h-10 px-4 rounded-xl text-sm whitespace-nowrap">
+          Clear
+        </button>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-1.5">
+        <span class="text-xs text-muted mr-1">Quick fill:</span>
+        <% ['comic:', 'comics:list', 'chapter:', 'homepage:', 'genres:'].forEach(function (p) { %>
+          <button
+            type="button"
+            onclick="setPattern('<%= p %>')"
+            class="text-xs font-mono px-2 py-0.5 rounded-md bg-subtle text-accent hover:bg-accent-soft transition-colors"
+          >
+            <%= p %>
+          </button>
+        <% }); %>
+      </div>
+    </div>
+
+    <!-- Flush All -->
+    <div class="surface-card rounded-2xl p-5 border-red-500/25 flex flex-col justify-between gap-4">
+      <div>
+        <h3 class="font-display text-base font-bold text-red-600 dark:text-red-400">Flush All Caches</h3>
+        <p class="text-secondary text-xs mt-1 leading-relaxed">
+          Menghapus seluruh entri dari tier HOT, WARM, dan COLD. Gunakan dengan hati-hati karena beban database akan naik sementara hingga cache terisi kembali.
+        </p>
+      </div>
+      <button
+        type="button"
+        onclick="flushAll()"
+        class="w-full h-10 rounded-xl border border-red-500/40 bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 font-semibold text-sm transition-colors"
+      >
+        Flush All Caches
+      </button>
+    </div>
+  </div>
+
+  <!-- Status Footer -->
+  <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+    <span id="autoRefreshStatus" class="text-accent font-medium">Auto-refresh ON (5s)</span>
+    <span>Last updated: <span id="lastUpdated" class="font-mono tabular-nums">just now</span></span>
+  </div>
 </div>
 
-<!-- Toast -->
-<div id="toast" class="fixed bottom-6 right-6 z-50 hidden max-w-xs w-full">
-  <div id="toastInner" class="flex items-start gap-3 p-4 rounded-xl shadow-2xl border bg-dark-200">
+<!-- Cache-specific Liquid Glass Toast -->
+<div id="toast" class="fixed bottom-6 right-6 z-[80] hidden max-w-xs w-full">
+  <div id="toastInner" class="glass-surface-strong flex items-start gap-3 p-4 rounded-2xl border-l-4 border-l-emerald-500">
     <svg id="toastIcon" class="w-5 h-5 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"></svg>
     <div class="flex-1 min-w-0">
-      <p id="toastTitle" class="text-sm font-semibold leading-tight"></p>
-      <p id="toastMsg" class="text-xs text-gray-400 mt-0.5 break-words"></p>
+      <p id="toastTitle" class="text-sm font-semibold leading-tight text-primary"></p>
+      <p id="toastMsg" class="text-xs text-secondary mt-0.5 break-words"></p>
     </div>
-    <button onclick="document.getElementById('toast').classList.add('hidden')" class="text-gray-600 hover:text-gray-400 flex-shrink-0">
-      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+    <button type="button" onclick="document.getElementById('toast').classList.add('hidden')" class="text-muted hover:text-primary flex-shrink-0" aria-label="Tutup">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
     </button>
   </div>
-</div>
-
-<!-- Footer status bar -->
-<div class="flex items-center justify-between text-xs text-gray-600 mt-2">
-  <span id="autoRefreshStatus" class="text-neon-400">Auto-refresh ON (5s)</span>
-  <span>Last updated: <span id="lastUpdated">just now</span></span>
 </div>
