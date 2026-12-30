@@ -37,3 +37,7 @@ build/
 # Temporary files
 tmp/
 temp/
+
+# Scraper runtime secrets & atomic temp files
+scraper/.runtime-proxies.json
+scraper/*.tmp

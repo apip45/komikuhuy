@@ -20,12 +20,32 @@ require('dotenv').config({ path: path.resolve(__dirname, '../../.env') });
 let pool = null;
 
 /**
+ * Resolve MySQL pool connection limit from override or SCRAPER_DB_POOL_LIMIT env var.
+ * Defaults to 5 and clamps to [1, 10] for 1GB VPS safety.
+ *
+ * @param {number|string|undefined} overrideLimit
+ * @returns {number}
+ */
+const resolvePoolLimit = (overrideLimit) => {
+  const raw = overrideLimit !== undefined && overrideLimit !== null && overrideLimit !== ''
+    ? overrideLimit
+    : process.env.SCRAPER_DB_POOL_LIMIT;
+  const parsed = parseInt(raw, 10);
+  if (!Number.isInteger(parsed) || Number.isNaN(parsed)) {
+    return 5;
+  }
+  return Math.max(1, Math.min(10, parsed));
+};
+
+/**
  * Initialize MySQL connection pool
  * Creates a new pool if one doesn't exist
  * 
+ * @param {Object} [options={}]
+ * @param {number} [options.connectionLimit] - Optional pool size override (clamped 1..10)
  * @returns {Promise<mysql.Pool>} MySQL connection pool
  */
-const initializePool = async () => {
+const initializePool = async (options = {}) => {
   if (pool) {
     return pool;
   }
@@ -38,10 +58,13 @@ const initializePool = async () => {
     throw new Error(`Missing required environment variables: ${missingVars.join(', ')}`);
   }
 
+  const connectionLimit = resolvePoolLimit(options.connectionLimit);
+
   logger.info('Initializing MySQL connection pool...');
   logger.info(`Host: ${process.env.MYSQL_HOST}`);
   logger.info(`Port: ${process.env.MYSQL_PORT || 3306}`);
   logger.info(`Database: ${process.env.MYSQL_DATABASE}`);
+  logger.info(`Connection limit: ${connectionLimit}`);
 
   try {
     pool = mysql.createPool({
@@ -51,8 +74,8 @@ const initializePool = async () => {
       password: process.env.MYSQL_PASSWORD || '',
       database: process.env.MYSQL_DATABASE,
       waitForConnections: true,
-      connectionLimit: 5, // Lower limit for scraper
-      maxIdle: 5,
+      connectionLimit,
+      maxIdle: connectionLimit,
       idleTimeout: 60000,
       queueLimit: 0,
       enableKeepAlive: true,
@@ -268,6 +291,7 @@ const runMigrations = async () => {
 };
 
 module.exports = {
+  resolvePoolLimit,
   initializePool,
   getPool,
   query,

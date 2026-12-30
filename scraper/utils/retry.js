@@ -10,6 +10,8 @@
 const config = require('../config/scraper.config');
 const logger = require('../config/logger');
 const { exponentialBackoff } = require('./delay');
+const { getBranchContext } = require('./branchContext');
+const { ProxyExhaustedError, isProxyOrBlockError } = require('./proxyManager');
 
 /**
  * Error types that should trigger a retry
@@ -22,7 +24,9 @@ const RETRYABLE_ERRORS = [
   'ECONNABORTED',
   'ENETUNREACH',
   'EHOSTUNREACH',
-  'EAI_AGAIN'
+  'EAI_AGAIN',
+  'EPIPE',
+  'ERR_SOCKET_CLOSED'
 ];
 
 /**
@@ -37,6 +41,21 @@ const RETRYABLE_STATUS_CODES = [408, 429, 500, 502, 503, 504];
  * @returns {boolean} True if the error should trigger a retry
  */
 const isRetryableError = (error) => {
+  if (!error || error.isProxyExhausted || error.code === 'PROXY_EXHAUSTED') {
+    return false;
+  }
+
+  const ctx = getBranchContext();
+  const hasProxy = Boolean(ctx && ctx.proxyManager && ctx.proxyManager.mode !== 'off');
+  if (hasProxy) {
+    if (ctx.proxyManager.isExhausted(ctx.branchId)) {
+      return false;
+    }
+    if (isProxyOrBlockError(error)) {
+      return true;
+    }
+  }
+
   // Network errors
   if (error.code && RETRYABLE_ERRORS.includes(error.code)) {
     return true;
@@ -81,6 +100,23 @@ const withRetry = async (fn, options = {}) => {
       return await fn();
     } catch (error) {
       lastError = error;
+
+      // Never retry when proxy pool is exhausted
+      if (error && (error.isProxyExhausted || error.code === 'PROXY_EXHAUSTED')) {
+        logger.error(`Proxy pool exhausted during ${operation}: ${error.message}`);
+        break;
+      }
+
+      const ctx = getBranchContext();
+      const hasProxy = Boolean(ctx && ctx.proxyManager && ctx.proxyManager.mode !== 'off');
+      if (hasProxy && isProxyOrBlockError(error) && ctx.proxyManager.isExhausted(ctx.branchId)) {
+        const exhaustedErr = new ProxyExhaustedError(
+          'All configured proxies are blocked or exhausted',
+          ctx.proxyManager.getSnapshot()
+        );
+        logger.error(`Proxy pool exhausted during ${operation}: ${exhaustedErr.message}`);
+        throw exhaustedErr;
+      }
       
       // Log the error
       logger.warn(`Attempt ${attempt}/${maxAttempts} failed for ${operation}: ${error.message}`);

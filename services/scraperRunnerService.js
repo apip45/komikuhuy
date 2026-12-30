@@ -28,6 +28,20 @@ const SCRAPER_DIR = path.join(__dirname, '../scraper');
 const STATE_FILE = path.join(SCRAPER_DIR, 'state.json');
 const SCRAPER_LOG_FILE = path.join(__dirname, '../logs/scraper-output.log');
 const MAX_BUFFER_LINES = 500;
+const EXIT_CODE_PROXY_HALT = 2;
+
+function cleanupFilesList(files = []) {
+  if (!Array.isArray(files)) return;
+  for (const filePath of files) {
+    try {
+      if (filePath && fs.existsSync(filePath)) {
+        fs.unlinkSync(filePath);
+      }
+    } catch (e) {
+      // Silent fail during temp file cleanup
+    }
+  }
+}
 
 let spawnFn = nodeSpawn;
 let activeJob = null;
@@ -307,6 +321,8 @@ function spawnTrackedProcess({ job, script, args, timeoutMs = 0, killGraceMs = 1
         finalize('timeout', exitCode);
       } else if (job.stopRequested) {
         finalize('stopped', exitCode);
+      } else if (exitCode === EXIT_CODE_PROXY_HALT) {
+        finalize('paused_proxy_exhausted', exitCode);
       } else if (exitCode === 0) {
         finalize('completed', exitCode);
       } else {
@@ -396,9 +412,11 @@ const scraperRunnerService = {
     trigger = 'manual',
     timeoutMs = 0,
     killGraceMs = 10000,
-    clearLog = true
+    clearLog = true,
+    cleanupFiles = []
   }) {
     if (activeJob) {
+      cleanupFilesList(cleanupFiles);
       return {
         ok: false,
         code: 'ALREADY_RUNNING',
@@ -416,6 +434,7 @@ const scraperRunnerService = {
       child: null,
       timedOut: false,
       stopRequested: false,
+      cleanupFiles,
       stdout: [],
       stderr: []
     };
@@ -449,6 +468,13 @@ const scraperRunnerService = {
 
       if (outcome.ok) {
         scraperRunnerService.invalidateScraperCaches(type);
+      } else if (outcome.status === 'paused_proxy_exhausted') {
+        logger.audit('scraper.halted_proxy_exhausted', {
+          type,
+          trigger,
+          triggeredBy: triggeredBy ? String(triggeredBy) : null,
+          exitCode: outcome.exitCode
+        });
       }
 
       const finalRecord = {
@@ -467,6 +493,7 @@ const scraperRunnerService = {
 
       return outcome;
     } finally {
+      cleanupFilesList(cleanupFiles);
       if (activeJob === job) {
         activeJob = null;
       }
@@ -678,6 +705,9 @@ const scraperRunnerService = {
         category: 'scraper',
         type: activeJob.type
       });
+      if (activeJob.cleanupFiles) {
+        cleanupFilesList(activeJob.cleanupFiles);
+      }
       this.stopCurrentJob({ stoppedBy: 'system', reason: 'server_shutdown', killGraceMs: 2000 });
     }
   }

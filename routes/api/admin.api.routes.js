@@ -110,6 +110,30 @@ router.post('/scraper/schedule/toggle', ScraperAdminController.toggleSchedule.bi
 router.post('/scraper/schedule/run-now', ScraperAdminController.runScheduleNow.bind(ScraperAdminController));
 
 /**
+ * GET /api/admin/scraper/proxies
+ * Get Webshare / standard proxy pool configuration (credentials masked)
+ */
+router.get('/scraper/proxies', ScraperAdminController.getProxies.bind(ScraperAdminController));
+
+/**
+ * PUT /api/admin/scraper/proxies
+ * Update proxy pool configuration and proxy list
+ */
+router.put('/scraper/proxies', ScraperAdminController.updateProxies.bind(ScraperAdminController));
+
+/**
+ * POST /api/admin/scraper/proxies/sync-webshare
+ * Sync proxy list from Webshare Free Download URL
+ */
+router.post('/scraper/proxies/sync-webshare', ScraperAdminController.syncWebshareProxies.bind(ScraperAdminController));
+
+/**
+ * POST /api/admin/scraper/proxies/test
+ * Test connectivity and latency of all configured proxies
+ */
+router.post('/scraper/proxies/test', ScraperAdminController.testProxies.bind(ScraperAdminController));
+
+/**
  * POST /api/admin/scraper/full
  * Trigger full scraper
  */

@@ -16,6 +16,7 @@
 const fs = require('fs');
 const path = require('path');
 const config = require('./scraper.config');
+const { getBranchPrefix } = require('../utils/branchContext');
 
 // Log levels with numeric priority
 const LOG_LEVELS = {
@@ -172,9 +173,15 @@ const log = (level, message, meta = {}) => {
   if (LOG_LEVELS[level] < currentLevel) {
     return;
   }
+
+  const branchPrefix = getBranchPrefix();
+  const textMsg = String(message ?? '');
+  const prefixedMessage = (branchPrefix && !textMsg.startsWith(branchPrefix))
+    ? `${branchPrefix}${textMsg}`
+    : textMsg;
   
   // Console output
-  const consoleMsg = formatConsoleMessage(level, message, meta);
+  const consoleMsg = formatConsoleMessage(level, prefixedMessage, meta);
   if (level === 'error') {
     console.error(consoleMsg);
   } else if (level === 'warn') {
@@ -186,7 +193,7 @@ const log = (level, message, meta = {}) => {
   // File output
   try {
     rotateLogIfNeeded();
-    const fileMsg = formatFileMessage(level, message, meta);
+    const fileMsg = formatFileMessage(level, prefixedMessage, meta);
     getWriteStream().write(fileMsg);
   } catch (error) {
     console.error(`[LOGGER] Failed to write to log file: ${error.message}`);

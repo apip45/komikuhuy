@@ -165,10 +165,11 @@ const ComicService = {
    * @returns {Promise<Object>} Insert result with insertId
    */
   async insert(comic) {
+    let param = comic.param;
     try {
       const source = comic.source || 'komiku';
       const sourceId = comic.sourceId || comic.source_id || null;
-      const param = source !== 'komiku'
+      param = source !== 'komiku'
         ? await this.resolveUniqueParam(comic.param, source, sourceId)
         : comic.param;
 
@@ -204,8 +205,8 @@ const ComicService = {
     } catch (error) {
       // Handle duplicate entry error
       if (error.code === 'ER_DUP_ENTRY') {
-        logger.warn(`Comic already exists: ${comic.param}`);
-        return { insertId: null, duplicate: true };
+        logger.warn(`Comic already exists: ${param}`);
+        return { insertId: null, duplicate: true, param };
       }
       logger.error(`ComicService.insert failed: ${error.message}`, { param: comic.param });
       throw error;
@@ -354,6 +355,19 @@ const ComicService = {
         return { action: 'unchanged', id: existing.id, param: existing.param };
       } else {
         const result = await this.insert({ ...comic, source, sourceId });
+        if (result.duplicate || !result.insertId) {
+          let recovered = null;
+          if (sourceId) {
+            recovered = await this.getBySourceId(source, sourceId);
+          }
+          if (!recovered) {
+            recovered = await this.getByParam(result.param || comic.param);
+          }
+          if (recovered) {
+            logger.debug(`Recovered concurrently inserted comic: ${recovered.param} (ID: ${recovered.id})`);
+            return { action: 'unchanged', id: recovered.id, param: recovered.param, duplicateRecovered: true };
+          }
+        }
         return { action: 'inserted', id: result.insertId, param: result.param || comic.param };
       }
       

@@ -132,31 +132,32 @@ const ImageService = {
         return { inserted: 0, skipped: existingCount, chapterId };
       }
       
-      // Use transaction for bulk insert
-      const result = await db.transaction(async (connection) => {
+      // Use transaction with chunked multi-row INSERT IGNORE for speed & concurrency safety
+      const CHUNK_SIZE = 100;
+      const totalInserted = await db.transaction(async (connection) => {
         let inserted = 0;
-        
-        for (let i = 0; i < imageUrls.length; i++) {
-          const sql = `
-            INSERT INTO image (chapter_id, page_number, image_url)
-            VALUES (?, ?, ?)
-          `;
-          
-          await connection.execute(sql, [
-            chapterId,
-            i + 1, // 1-based page number
-            imageUrls[i]
-          ]);
-          
-          inserted++;
+
+        for (let offset = 0; offset < imageUrls.length; offset += CHUNK_SIZE) {
+          const chunk = imageUrls.slice(offset, offset + CHUNK_SIZE);
+          const placeholders = chunk.map(() => '(?, ?, ?)').join(', ');
+          const params = [];
+
+          for (let i = 0; i < chunk.length; i++) {
+            params.push(chapterId, offset + i + 1, chunk[i]);
+          }
+
+          const sql = `INSERT IGNORE INTO image (chapter_id, page_number, image_url) VALUES ${placeholders}`;
+          const [res] = await connection.execute(sql, params);
+          inserted += (res && typeof res.affectedRows === 'number') ? res.affectedRows : 0;
         }
-        
+
         return inserted;
       });
-      
-      logger.debug(`Inserted ${result} images for chapter ${chapterId}`);
-      
-      return { inserted: result, chapterId };
+
+      const skipped = Math.max(0, imageUrls.length - totalInserted);
+      logger.debug(`Inserted ${totalInserted} images (skipped ${skipped}) for chapter ${chapterId}`);
+
+      return { inserted: totalInserted, skipped, chapterId };
       
     } catch (error) {
       logger.error(`ImageService.bulkInsert failed: ${error.message}`, { chapterId });

@@ -21,6 +21,22 @@
   var schedTimes = Array.isArray(schedConfig.times) && schedConfig.times.length > 0 ? schedConfig.times.join(', ') : '07:00';
   var schedSources = Array.isArray(schedOpts.sources) && schedOpts.sources.length > 0 ? schedOpts.sources : ['shinigami'];
   var schedHistory = Array.isArray(schedDoc.history) ? schedDoc.history.slice().reverse() : [];
+
+  var branchCfg = (typeof branchLimits !== 'undefined' && branchLimits) ? branchLimits : { maxBranches: 5, defaultBranches: 2 };
+  var maxBranches = branchCfg.maxBranches || 5;
+  var defaultBranches = branchCfg.defaultBranches || 2;
+
+  var pxCfg = (typeof proxyConfig !== 'undefined' && proxyConfig) ? proxyConfig : {};
+  var pxEnabled = Boolean(pxCfg.enabled);
+  var pxMode = pxCfg.assignmentMode || 'off';
+  var pxBranchesPer = pxCfg.branchesPerProxy || 2;
+  var pxProto = pxCfg.defaultProtocol || 'http';
+  var pxMaxFail = pxCfg.maxConsecutiveFailures || 3;
+  var pxCooldown = pxCfg.cooldownMinutes || 10;
+  var pxList = Array.isArray(pxCfg.proxies) ? pxCfg.proxies : [];
+  var pxSummary = pxCfg.summary || { total: pxList.length, enabledCount: pxList.length, healthyCount: 0, blockedCount: 0, deadCount: 0, untestedCount: pxList.length };
+  var pxHasWsUrl = Boolean(pxCfg.hasWebshareDownloadUrl);
+  var pxMaskedWsUrl = pxCfg.maskedWebshareDownloadUrl || '';
 %>
 
 <!-- Header -->
@@ -66,8 +82,10 @@
       No scraper is currently running.
     <% } else if (query.error === 'invalid_param') { %>
       Invalid comic parameter. Please provide a valid comic URL parameter.
+    <% } else if (query.error === 'start_failed') { %>
+      Failed to start scraper. Please try again.
     <% } else { %>
-      An error occurred. Please try again.
+      <%= query.error %>
     <% } %>
   </div>
   <% } %>
@@ -109,12 +127,64 @@
         </select>
       </div>
 
+      <!-- Full Scraper Multi-Branch Settings -->
+      <div class="mb-4 p-3 bg-dark-300/70 border border-dark-100 rounded-lg space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold text-gray-200 uppercase tracking-wide">Opsi Full Scraper (Queue)</span>
+          <a href="#proxy-settings-panel" id="full-proxy-summary" class="text-[11px] px-2 py-0.5 rounded-full border <%= pxEnabled && pxMode !== 'off' ? 'bg-emerald-900/40 text-emerald-300 border-emerald-500/40' : 'bg-dark-400 text-gray-400 border-dark-100' %>">
+            <%= pxEnabled && pxMode !== 'off' ? ('Proxy: ON (' + pxMode + ' • ' + pxSummary.enabledCount + ')') : 'Proxy: OFF (Direct)' %>
+          </a>
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label for="full-branches-input" class="block text-[11px] text-gray-400 mb-1">Cabang (1–<%= maxBranches %>)</label>
+            <input
+              type="number"
+              id="full-branches-input"
+              min="1"
+              max="<%= maxBranches %>"
+              value="<%= defaultBranches %>"
+              <%= isRunning ? 'disabled' : '' %>
+              class="w-full px-2 py-1.5 bg-dark-400 border border-dark-200 rounded text-white text-sm focus:outline-none focus:border-neon-500 disabled:opacity-50"
+            >
+          </div>
+          <div>
+            <label for="full-start-page" class="block text-[11px] text-gray-400 mb-1">Start Page</label>
+            <input
+              type="number"
+              id="full-start-page"
+              min="0"
+              placeholder="Auto"
+              <%= isRunning ? 'disabled' : '' %>
+              class="w-full px-2 py-1.5 bg-dark-400 border border-dark-200 rounded text-white text-sm focus:outline-none focus:border-neon-500 disabled:opacity-50"
+            >
+          </div>
+          <div>
+            <label for="full-end-page" class="block text-[11px] text-gray-400 mb-1">End Page</label>
+            <input
+              type="number"
+              id="full-end-page"
+              min="0"
+              placeholder="Semua"
+              <%= isRunning ? 'disabled' : '' %>
+              class="w-full px-2 py-1.5 bg-dark-400 border border-dark-200 rounded text-white text-sm focus:outline-none focus:border-neon-500 disabled:opacity-50"
+            >
+          </div>
+        </div>
+        <p class="text-[11px] text-gray-500 leading-snug">
+          Default: <span class="text-gray-300"><%= defaultBranches %></span> cabang, maksimal <span class="text-gray-300"><%= maxBranches %></span> cabang (acuan <code>SCRAPER_MAX_BRANCHES</code> di <code>.env</code>). Antrian page dibagi dinamis (<code>queue</code>).
+        </p>
+      </div>
+
       <!-- Action Buttons with Forms -->
       <div class="space-y-3">
         <form action="/api/admin/scraper/full" method="POST">
-          <!-- Hidden field to enable resume by default -->
+          <!-- Hidden fields to enable resume and forward multi-branch options -->
           <input type="hidden" name="source" class="scraper-source-input" value="komiku">
           <input type="hidden" name="resume" value="true">
+          <input type="hidden" name="branches" class="full-branches-hidden" value="<%= defaultBranches %>">
+          <input type="hidden" name="startPage" class="full-start-page-hidden" value="">
+          <input type="hidden" name="endPage" class="full-end-page-hidden" value="">
           <button 
             type="submit" 
             <%= isRunning ? 'disabled' : '' %>
@@ -126,10 +196,27 @@
             <span>Run Full Scraper (Resume)</span>
           </button>
         </form>
+
+        <form id="retry-failed-form" action="/api/admin/scraper/full" method="POST" class="hidden">
+          <input type="hidden" name="source" class="scraper-source-input" value="komiku">
+          <input type="hidden" name="retryFailed" value="true">
+          <input type="hidden" name="resume" value="false">
+          <input type="hidden" name="branches" class="full-branches-hidden" value="<%= defaultBranches %>">
+          <button
+            type="submit"
+            <%= isRunning ? 'disabled' : '' %>
+            class="w-full px-4 py-2 bg-amber-600 hover:bg-amber-700 disabled:bg-gray-600 disabled:cursor-not-allowed text-white rounded-lg transition-colors flex items-center justify-center gap-2 text-sm"
+          >
+            <span id="retry-failed-label">Retry Failed Items</span>
+          </button>
+        </form>
         
         <form action="/api/admin/scraper/full" method="POST">
           <input type="hidden" name="source" class="scraper-source-input" value="komiku">
           <input type="hidden" name="reset" value="true">
+          <input type="hidden" name="branches" class="full-branches-hidden" value="<%= defaultBranches %>">
+          <input type="hidden" name="startPage" class="full-start-page-hidden" value="">
+          <input type="hidden" name="endPage" class="full-end-page-hidden" value="">
           <button 
             type="submit" 
             <%= isRunning ? 'disabled' : '' %>
@@ -237,6 +324,8 @@
           <span class="text-gray-400">Last Updated</span>
           <span id="progress-time" class="text-gray-300">Loading...</span>
         </div>
+        <div id="progress-halt-banner" class="hidden p-3 bg-amber-900/40 border border-amber-500/40 rounded-lg text-xs text-amber-200 space-y-1"></div>
+        <div id="progress-branches-list" class="space-y-1 pt-1"></div>
       </div>
       
       <form action="/admin/scraper/reset-progress" method="POST" class="mt-4">
@@ -341,6 +430,204 @@
     </div>
   </div>
   
+</div>
+
+<!-- Proxy Settings Panel (Webshare Free) -->
+<div id="proxy-settings-panel" class="card p-6 mt-6">
+  <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-dark-100">
+    <div>
+      <div class="flex flex-wrap items-center gap-3">
+        <h3 class="text-xl font-bold text-white">Pengaturan Proxy Scraper (Webshare Free)</h3>
+        <span
+          id="proxy-health-badge"
+          class="px-2.5 py-0.5 text-xs font-semibold rounded-full border <%= pxEnabled && pxMode !== 'off' ? 'bg-emerald-900/40 text-emerald-300 border-emerald-500/40' : 'bg-dark-300 text-gray-300 border-dark-100' %>"
+        >
+          <%= pxEnabled && pxMode !== 'off' ? ('ON • ' + pxSummary.healthyCount + '/' + pxSummary.total + ' OK') : 'OFF (Direct)' %>
+        </span>
+      </div>
+      <p class="text-sm text-gray-400 mt-1">
+        Default nonaktif (Direct IP server). Aktifkan jika Anda ingin menjalankan beberapa cabang Full Scraper dengan IP proxy berbeda.
+      </p>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      <button type="button" id="proxy-test-btn" class="px-4 py-2 rounded-lg text-sm font-medium bg-sky-600 hover:bg-sky-700 text-white transition-colors">
+        Test Semua Proxy
+      </button>
+      <button type="button" id="proxy-remove-dead-btn" class="px-4 py-2 rounded-lg text-sm font-medium bg-dark-300 hover:bg-red-900/60 text-gray-200 border border-dark-100 transition-colors">
+        Hapus Proxy Mati
+      </button>
+    </div>
+  </div>
+
+  <!-- Step-by-step Webshare Free Guide -->
+  <details open class="mt-5 p-4 bg-sky-950/30 border border-sky-500/30 rounded-lg text-sm text-gray-200">
+    <summary class="cursor-pointer font-semibold text-sky-300 select-none">
+      Panduan Step-by-Step: Cara Mendapatkan Proxy Gratis dari Webshare Free
+    </summary>
+    <ol class="mt-3 space-y-2 list-decimal list-inside text-xs text-gray-300 leading-relaxed">
+      <li><strong>Daftar akun gratis:</strong> Buka <a href="https://www.webshare.io/" target="_blank" rel="noopener noreferrer" class="text-sky-400 hover:underline">https://www.webshare.io/</a> &rarr; klik <em>Sign Up</em> (gratis <strong>10 proxy permanen</strong>, kuota <strong>1 GB/bulan</strong>, tanpa kartu kredit) &rarr; verifikasi email lalu login.</li>
+      <li><strong>Buka daftar proxy:</strong> Di dashboard Webshare, masuk ke menu <strong>Proxy &rarr; Proxy List</strong> untuk melihat 10 proxy aktif Anda.</li>
+      <li><strong>Masukkan ke AF-Komik (pilih salah satu cara):</strong>
+        <ul class="ml-5 mt-1 space-y-1 list-disc text-gray-400">
+          <li><strong>Cara 1 &mdash; Copy-Paste Langsung:</strong> Klik tombol <strong>Download</strong> di Webshare &rarr; biarkan format <code>IP:Port:Username:Password</code> &rarr; salin semua baris lalu tempel ke kolom <strong>Daftar Proxy</strong> di bawah.</li>
+          <li><strong>Cara 2 &mdash; Sync Otomatis via URL:</strong> Di jendela <strong>Download</strong> Webshare, salin <strong>Proxy List Download URL</strong> &rarr; tempel ke kolom <strong>Webshare Download URL</strong> &rarr; klik <strong>Sync dari Webshare</strong>.</li>
+        </ul>
+      </li>
+      <li><strong>Uji &amp; aktifkan:</strong> Klik <strong>Simpan Pengaturan Proxy</strong>, lalu klik <strong>Test Semua Proxy</strong> untuk memastikan status <code>OK</code> dan melihat latency (ms). Setelah itu centang <strong>Aktifkan Proxy</strong> dan pilih mode pembagian cabang.</li>
+      <li><strong>Tips kuota &amp; keamanan:</strong> Scraper hanya mengambil teks HTML/JSON (bukan mengunduh gambar komik), sehingga kuota 1 GB Webshare Free sangat hemat. Jika seluruh proxy habis atau terblokir, scraper akan <strong>berhenti aman (Graceful Halt)</strong> dan menyimpan posisi terakhir agar bisa di-<strong>Resume</strong> dengan proxy baru maupun mode Direct (OFF).</li>
+    </ol>
+  </details>
+
+  <div id="proxy-feedback" class="hidden mt-4 p-3 rounded-lg text-sm"></div>
+
+  <form id="proxy-config-form" class="mt-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
+    <!-- Left Column -->
+    <div class="lg:col-span-6 space-y-4">
+      <div class="p-3 bg-dark-300/60 border border-dark-100 rounded-lg">
+        <label class="inline-flex items-center gap-2 text-sm font-medium text-white cursor-pointer">
+          <input type="checkbox" id="proxy-enabled" class="w-4 h-4 rounded bg-dark-400 border-dark-100" <%= pxEnabled ? 'checked' : '' %>>
+          <span>Aktifkan Proxy untuk Full Scraper</span>
+        </label>
+        <p class="text-xs text-gray-400 mt-1">Default: <strong>OFF (Direct)</strong> menggunakan IP server. Aktifkan hanya setelah daftar proxy terisi dan lolos uji.</p>
+      </div>
+
+      <div>
+        <label for="proxy-assignment-mode" class="block text-sm text-gray-200 mb-1">Mode Pembagian Proxy</label>
+        <select id="proxy-assignment-mode" class="w-full px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white text-sm focus:outline-none focus:border-neon-500">
+          <option value="off" <%= pxMode === 'off' ? 'selected' : '' %>>OFF &mdash; Direct (Tanpa Proxy)</option>
+          <option value="per_branch" <%= pxMode === 'per_branch' ? 'selected' : '' %>>1 Cabang = 1 Proxy Unik (per_branch)</option>
+          <option value="shared_group" <%= pxMode === 'shared_group' ? 'selected' : '' %>>Beberapa Cabang = 1 Proxy (shared_group)</option>
+          <option value="single_shared" <%= pxMode === 'single_shared' ? 'selected' : '' %>>Semua Cabang = 1 Proxy Utama (single_shared)</option>
+          <option value="rotate" <%= pxMode === 'rotate' ? 'selected' : '' %>>Rotasi Pool Bergantian (rotate)</option>
+        </select>
+        <p id="proxy-mode-help" class="text-xs text-gray-400 mt-1">
+          Pilih bagaimana proxy dibagi ke cabang Full Scraper.
+        </p>
+      </div>
+
+      <div id="proxy-branches-per-proxy-wrap" class="<%= pxMode === 'shared_group' ? '' : 'hidden' %>">
+        <label for="proxy-branches-per-proxy" class="block text-sm text-gray-200 mb-1">Cabang per Proxy (1–<%= maxBranches %>)</label>
+        <input type="number" id="proxy-branches-per-proxy" min="1" max="<%= maxBranches %>" value="<%= pxBranchesPer %>" class="w-full px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white text-sm">
+        <p class="text-xs text-gray-400 mt-1">Contoh: jika 4 cabang dan nilai <strong>2</strong>, maka Cabang 1&ndash;2 memakai Proxy #1 dan Cabang 3&ndash;4 memakai Proxy #2.</p>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div>
+          <label for="proxy-default-protocol" class="block text-xs text-gray-300 mb-1">Protokol Default</label>
+          <select id="proxy-default-protocol" class="w-full px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white text-sm">
+            <option value="http" <%= pxProto === 'http' ? 'selected' : '' %>>HTTP (default)</option>
+            <option value="socks5" <%= pxProto === 'socks5' ? 'selected' : '' %>>SOCKS5</option>
+          </select>
+          <p class="text-[11px] text-gray-500 mt-1">Dipakai untuk baris Webshare tanpa awalan protokol.</p>
+        </div>
+        <div>
+          <label for="proxy-max-failures" class="block text-xs text-gray-300 mb-1">Batas Gagal (1–20)</label>
+          <input type="number" id="proxy-max-failures" min="1" max="20" value="<%= pxMaxFail %>" class="w-full px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white text-sm">
+          <p class="text-[11px] text-gray-500 mt-1">Gagal beruntun sebelum cooldown &amp; ganti cadangan.</p>
+        </div>
+        <div>
+          <label for="proxy-cooldown-minutes" class="block text-xs text-gray-300 mb-1">Cooldown (mnt)</label>
+          <input type="number" id="proxy-cooldown-minutes" min="1" max="180" value="<%= pxCooldown %>" class="w-full px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white text-sm">
+          <p class="text-[11px] text-gray-500 mt-1">Waktu istirahat proxy yang kena 429/blokir.</p>
+        </div>
+      </div>
+
+      <div class="p-3 bg-amber-950/30 border border-amber-500/30 rounded-lg text-xs text-amber-200 leading-relaxed">
+        <strong>Perilaku saat proxy habis / terblokir semua:</strong> Scraper akan <strong>Berhenti Aman (Graceful Halt)</strong> tanpa diam-diam memakai IP server, lalu menyimpan checkpoint posisi halaman &amp; komik terakhir. Anda tinggal mengganti proxy baru atau mematikan proxy (Direct), lalu klik <strong>Run Full Scraper (Resume)</strong>.
+      </div>
+    </div>
+
+    <!-- Right Column -->
+    <div class="lg:col-span-6 space-y-4">
+      <div>
+        <label for="proxy-webshare-url" class="block text-sm text-gray-200 mb-1">Webshare Download URL (Opsional)</label>
+        <div class="flex gap-2">
+          <input
+            type="text"
+            id="proxy-webshare-url"
+            placeholder="https://proxy.webshare.io/api/v2/proxy/list/download/..."
+            class="flex-1 px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white text-xs font-mono focus:outline-none focus:border-neon-500"
+          >
+          <button type="button" id="proxy-sync-webshare-btn" class="px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold whitespace-nowrap">
+            Sync dari Webshare
+          </button>
+        </div>
+        <p class="text-xs text-gray-400 mt-1">
+          Diambil dari Webshare &rarr; <em>Proxy &rarr; Proxy List &rarr; Download &rarr; Proxy List Download URL</em>. Token link otomatis disembunyikan setelah disimpan.
+        </p>
+        <p id="proxy-webshare-saved-hint" class="text-[11px] text-emerald-400 mt-1 <%= pxHasWsUrl ? '' : 'hidden' %>">
+          URL tersimpan: <code class="font-mono"><%= pxMaskedWsUrl %></code>
+        </p>
+      </div>
+
+      <div>
+        <label for="proxy-list-textarea" class="block text-sm text-gray-200 mb-1">Daftar Proxy (1 proxy per baris, <code>#</code> untuk komentar)</label>
+        <textarea
+          id="proxy-list-textarea"
+          rows="6"
+          placeholder="198.23.239.134:6540:username:password&#10;http://username:password@198.23.239.135:6541&#10;socks5://username:password@198.23.239.136:6542"
+          class="w-full px-3 py-2 bg-dark-400 border border-dark-100 rounded-lg text-white text-xs font-mono focus:outline-none focus:border-neon-500"
+        ></textarea>
+        <div class="mt-1.5 text-[11px] text-gray-400 space-y-0.5 leading-snug">
+          <p><strong>Sumber:</strong> Copy dari Webshare (<em>Proxy List &rarr; Download</em>). <strong>Biarkan kosong</strong> jika hanya ingin mengubah pengaturan tanpa menghapus daftar proxy tersimpan.</p>
+          <p><strong>Format didukung:</strong> <code>ip:port:username:password</code> (Webshare), <code>http://user:pass@ip:port</code>, <code>socks5://user:pass@ip:port</code>, atau <code>ip:port</code>.</p>
+        </div>
+        <label class="inline-flex items-center gap-2 text-xs text-gray-300 mt-2 cursor-pointer">
+          <input type="checkbox" id="proxy-replace-list" class="w-3.5 h-3.5 rounded bg-dark-400 border-dark-100">
+          <span>Ganti seluruh daftar proxy lama (jika tidak dicentang, proxy baru akan ditambahkan)</span>
+        </label>
+      </div>
+
+      <div class="pt-1 flex flex-wrap gap-3 items-center">
+        <button type="submit" id="proxy-save-btn" class="px-5 py-2.5 bg-neon-600 hover:bg-neon-700 text-white rounded-lg text-sm font-semibold transition-colors">
+          Simpan Pengaturan Proxy
+        </button>
+        <span class="text-xs text-gray-500">Password selalu di-mask di log &amp; tampilan.</span>
+      </div>
+    </div>
+  </form>
+
+  <!-- Saved Proxy List Table -->
+  <div class="mt-6 pt-5 border-t border-dark-100">
+    <h4 class="text-sm font-semibold text-white mb-3">Daftar Proxy Tersimpan (<span id="proxy-total-count"><%= pxSummary.total %></span>)</h4>
+    <div class="overflow-x-auto">
+      <table class="w-full text-xs text-left">
+        <thead class="text-gray-400 border-b border-dark-100">
+          <tr>
+            <th class="py-2 pr-4">Proxy (Masked)</th>
+            <th class="py-2 pr-4">Sumber</th>
+            <th class="py-2 pr-4">Status</th>
+            <th class="py-2 pr-4">Latency</th>
+            <th class="py-2 pr-4">Error Terakhir</th>
+            <th class="py-2">Aksi</th>
+          </tr>
+        </thead>
+        <tbody id="proxy-table-body" class="divide-y divide-dark-300/40 text-gray-300">
+          <% if (pxList.length === 0) { %>
+          <tr>
+            <td colspan="6" class="py-4 text-center text-gray-500">Belum ada proxy tersimpan. Gunakan Sync dari Webshare atau tempel daftar proxy di atas.</td>
+          </tr>
+          <% } else { %>
+            <% pxList.forEach(function(px) { %>
+            <%
+              var pxBadge = px.lastStatus === 'ok' ? 'bg-emerald-900/50 text-emerald-300' :
+                (px.lastStatus === 'blocked' ? 'bg-amber-900/50 text-amber-300' :
+                (px.lastStatus === 'dead' ? 'bg-red-900/50 text-red-300' : 'bg-dark-200 text-gray-300'));
+            %>
+            <tr>
+              <td class="py-2 pr-4 font-mono whitespace-nowrap"><%= px.maskedUrl %></td>
+              <td class="py-2 pr-4 uppercase"><%= px.source || 'manual' %></td>
+              <td class="py-2 pr-4"><span class="px-2 py-0.5 rounded uppercase text-[10px] font-semibold <%= pxBadge %>"><%= px.lastStatus || 'untested' %></span></td>
+              <td class="py-2 pr-4 whitespace-nowrap"><%= px.latencyMs != null ? (px.latencyMs + ' ms') : '-' %></td>
+              <td class="py-2 pr-4 text-gray-400"><%= px.lastError || '-' %></td>
+              <td class="py-2"><button type="button" class="proxy-delete-btn text-red-400 hover:text-red-300" data-proxy-id="<%= px.id %>">Hapus</button></td>
+            </tr>
+            <% }); %>
+          <% } %>
+        </tbody>
+      </table>
+    </div>
+  </div>
 </div>
 
 <!-- Periodic Auto-Scraper Schedule Panel -->
@@ -651,6 +938,25 @@
   const sourceSelect = document.getElementById('scraper-source-select');
   const sourceInputs = document.querySelectorAll('.scraper-source-input');
   const singleHint = document.getElementById('single-scraper-hint');
+  const branchesInput = document.getElementById('full-branches-input');
+  const startPageInput = document.getElementById('full-start-page');
+  const endPageInput = document.getElementById('full-end-page');
+
+  function syncFullScraperHidden() {
+    if (branchesInput) {
+      document.querySelectorAll('.full-branches-hidden').forEach(function(el) { el.value = branchesInput.value; });
+    }
+    if (startPageInput) {
+      document.querySelectorAll('.full-start-page-hidden').forEach(function(el) { el.value = startPageInput.value; });
+    }
+    if (endPageInput) {
+      document.querySelectorAll('.full-end-page-hidden').forEach(function(el) { el.value = endPageInput.value; });
+    }
+  }
+
+  if (branchesInput) branchesInput.addEventListener('input', syncFullScraperHidden);
+  if (startPageInput) startPageInput.addEventListener('input', syncFullScraperHidden);
+  if (endPageInput) endPageInput.addEventListener('input', syncFullScraperHidden);
 
   function getSelectedSource() {
     return sourceSelect ? sourceSelect.value : 'komiku';
@@ -666,6 +972,7 @@
         ? 'Enter a Shinigami manga UUID, /series/<uuid> URL, existing slug, or title keyword.'
         : 'Enter the comic parameter from Komiku URL (e.g., "one-piece" from komiku.org/manga/one-piece/)';
     }
+    syncFullScraperHidden();
     loadProgress();
   }
 
@@ -677,27 +984,121 @@
         const pageEl = document.getElementById('progress-page');
         const statusEl = document.getElementById('progress-status');
         const timeEl = document.getElementById('progress-time');
-        
+        const haltBanner = document.getElementById('progress-halt-banner');
+        const branchesList = document.getElementById('progress-branches-list');
+        const retryForm = document.getElementById('retry-failed-form');
+        const retryLabel = document.getElementById('retry-failed-label');
+
         if (data.success && data.data) {
-          pageEl.textContent = 'Page ' + data.data.lastPage;
-          statusEl.textContent = data.data.status || 'unknown';
-          statusEl.className = data.data.status === 'completed' 
-            ? 'text-green-400' 
-            : data.data.status === 'error' 
-              ? 'text-red-400' 
-              : 'text-yellow-400';
-          
-          if (data.data.lastUpdated) {
-            const d = new Date(data.data.lastUpdated);
-            timeEl.textContent = d.toLocaleString('id-ID');
+          const p = data.data;
+          const completedCount = Array.isArray(p.completedPages) ? p.completedPages.length : null;
+          pageEl.textContent = completedCount !== null
+            ? ('Page ' + (p.lastPage || 0) + ' (' + completedCount + ' done)')
+            : ('Page ' + (p.lastPage || 0));
+
+          const st = p.status || 'unknown';
+          statusEl.textContent = st;
+          statusEl.className = st === 'completed'
+            ? 'text-green-400'
+            : (st === 'paused_proxy_exhausted' || st === 'completed_with_warnings' || st === 'paused_stopped')
+              ? 'text-amber-300 font-semibold'
+              : st === 'error'
+                ? 'text-red-400'
+                : 'text-yellow-400';
+
+          if (p.lastUpdated) {
+            timeEl.textContent = new Date(p.lastUpdated).toLocaleString('id-ID');
           } else {
             timeEl.textContent = '-';
+          }
+
+          const partialKeys = p.partialPages && typeof p.partialPages === 'object' ? Object.keys(p.partialPages) : [];
+          const fPages = Array.isArray(p.failedPages) ? p.failedPages.length : 0;
+          const fComics = Array.isArray(p.failedComics) ? p.failedComics.length : 0;
+          const fChapters = Array.isArray(p.failedChapters) ? p.failedChapters.length : 0;
+          const totalFailed = fPages + fComics + fChapters;
+
+          if (retryForm && retryLabel) {
+            if (totalFailed > 0 || partialKeys.length > 0) {
+              retryForm.classList.remove('hidden');
+              retryLabel.textContent = 'Retry Failed Items (' + (totalFailed + partialKeys.length) + ')';
+            } else {
+              retryForm.classList.add('hidden');
+            }
+          }
+
+          if (haltBanner) {
+            if (st === 'paused_proxy_exhausted' || st === 'paused_stopped' || partialKeys.length > 0 || totalFailed > 0) {
+              haltBanner.classList.remove('hidden');
+              haltBanner.textContent = '';
+              const title = document.createElement('div');
+              title.className = 'font-semibold';
+              title.textContent = st === 'paused_proxy_exhausted'
+                ? 'Berhenti Aman: Proxy Habis / Terblokir'
+                : (st === 'paused_stopped' ? 'Berhenti Aman (Checkpoint Tersimpan)' : 'Status Checkpoint / Item Tertunda');
+              haltBanner.appendChild(title);
+
+              if (p.stopReason) {
+                const reason = document.createElement('div');
+                reason.textContent = 'Alasan: ' + p.stopReason;
+                haltBanner.appendChild(reason);
+              }
+
+              if (partialKeys.length > 0) {
+                const partialInfo = partialKeys.map(function(k) {
+                  const item = p.partialPages[k] || {};
+                  const done = Array.isArray(item.completedComics) ? item.completedComics.length : 0;
+                  const tot = item.totalComics != null ? item.totalComics : '?';
+                  return 'Page ' + k + ' (' + done + '/' + tot + ' komik)';
+                }).join(', ');
+                const pLine = document.createElement('div');
+                pLine.textContent = 'Terpotong: ' + partialInfo;
+                haltBanner.appendChild(pLine);
+              }
+
+              if (totalFailed > 0) {
+                const fLine = document.createElement('div');
+                fLine.textContent = 'Gagal: ' + fPages + ' page, ' + fComics + ' komik, ' + fChapters + ' chapter.';
+                haltBanner.appendChild(fLine);
+              }
+
+              if (st === 'paused_proxy_exhausted') {
+                const hint = document.createElement('div');
+                hint.className = 'text-amber-100';
+                hint.textContent = 'Langkah: Ganti proxy baru di panel Proxy atau matikan proxy (Direct), lalu klik "Run Full Scraper (Resume)".';
+                haltBanner.appendChild(hint);
+              }
+            } else {
+              haltBanner.classList.add('hidden');
+            }
+          }
+
+          if (branchesList) {
+            branchesList.textContent = '';
+            if (p.branches && typeof p.branches === 'object') {
+              Object.keys(p.branches).sort().forEach(function(bId) {
+                const b = p.branches[bId] || {};
+                const row = document.createElement('div');
+                row.className = 'text-[11px] font-mono text-gray-300 bg-dark-400/60 px-2 py-1 rounded flex justify-between gap-2';
+                const left = document.createElement('span');
+                left.textContent = '[B' + bId + '] ' + (b.status || '-') + (b.lastPage ? (' p' + b.lastPage) : '');
+                const right = document.createElement('span');
+                right.className = 'text-gray-400 truncate';
+                right.textContent = (b.comicsDone || 0) + 'k • ' + (b.proxy || 'direct');
+                row.appendChild(left);
+                row.appendChild(right);
+                branchesList.appendChild(row);
+              });
+            }
           }
         } else {
           pageEl.textContent = 'No progress';
           statusEl.textContent = 'Not started (' + source + ')';
           statusEl.className = 'text-gray-400';
           timeEl.textContent = '-';
+          if (haltBanner) haltBanner.classList.add('hidden');
+          if (branchesList) branchesList.textContent = '';
+          if (retryForm) retryForm.classList.add('hidden');
         }
       })
       .catch(() => {
@@ -941,6 +1342,311 @@
         showFeedback('Periodic scraper dimulai. Pantau output di console di atas.', false);
       } catch (err) {
         showFeedback('Error: ' + err.message, true);
+      }
+    });
+  }
+})();
+</script>
+
+<script>
+(function() {
+  const form = document.getElementById('proxy-config-form');
+  const enabledCb = document.getElementById('proxy-enabled');
+  const modeSelect = document.getElementById('proxy-assignment-mode');
+  const modeHelp = document.getElementById('proxy-mode-help');
+  const bppWrap = document.getElementById('proxy-branches-per-proxy-wrap');
+  const bppInput = document.getElementById('proxy-branches-per-proxy');
+  const protoSelect = document.getElementById('proxy-default-protocol');
+  const maxFailInput = document.getElementById('proxy-max-failures');
+  const cooldownInput = document.getElementById('proxy-cooldown-minutes');
+  const wsUrlInput = document.getElementById('proxy-webshare-url');
+  const wsSavedHint = document.getElementById('proxy-webshare-saved-hint');
+  const syncWsBtn = document.getElementById('proxy-sync-webshare-btn');
+  const textarea = document.getElementById('proxy-list-textarea');
+  const replaceCb = document.getElementById('proxy-replace-list');
+  const testBtn = document.getElementById('proxy-test-btn');
+  const removeDeadBtn = document.getElementById('proxy-remove-dead-btn');
+  const feedbackEl = document.getElementById('proxy-feedback');
+  const healthBadge = document.getElementById('proxy-health-badge');
+  const fullSummary = document.getElementById('full-proxy-summary');
+  const totalCountEl = document.getElementById('proxy-total-count');
+  const tableBody = document.getElementById('proxy-table-body');
+  const sourceSelect = document.getElementById('scraper-source-select');
+
+  const MODE_DESCRIPTIONS = {
+    off: 'Semua cabang memakai koneksi langsung (Direct IP server) tanpa proxy.',
+    per_branch: 'Setiap cabang mendapat 1 proxy unik. Paling aman dari rate limit, tetapi jumlah proxy aktif harus >= jumlah cabang.',
+    shared_group: 'Beberapa cabang berbagi 1 proxy sesuai nilai "Cabang per Proxy" di bawah. Cocok bila proxy sehat terbatas.',
+    single_shared: 'Seluruh cabang melewati 1 proxy utama; proxy lain di daftar otomatis menjadi cadangan bila utama terblokir.',
+    rotate: 'Setiap cabang memutar daftar proxy sehat secara bergantian (round-robin).'
+  };
+
+  function showProxyFeedback(message, isError) {
+    if (!feedbackEl) return;
+    feedbackEl.textContent = message;
+    feedbackEl.className = 'mt-4 p-3 rounded-lg text-sm border ' + (
+      isError
+        ? 'bg-red-900/40 border-red-500/40 text-red-300'
+        : 'bg-emerald-900/40 border-emerald-500/40 text-emerald-300'
+    );
+  }
+
+  function syncModeUi() {
+    if (!modeSelect) return;
+    const mode = modeSelect.value;
+    if (modeHelp) modeHelp.textContent = MODE_DESCRIPTIONS[mode] || '';
+    if (bppWrap) bppWrap.classList.toggle('hidden', mode !== 'shared_group');
+  }
+
+  function renderProxyConfig(cfg) {
+    if (!cfg) return;
+    const sum = cfg.summary || { total: 0, enabledCount: 0, healthyCount: 0 };
+    if (enabledCb) enabledCb.checked = Boolean(cfg.enabled);
+    if (modeSelect) modeSelect.value = cfg.assignmentMode || 'off';
+    if (bppInput) bppInput.value = cfg.branchesPerProxy || 2;
+    if (protoSelect) protoSelect.value = cfg.defaultProtocol || 'http';
+    if (maxFailInput) maxFailInput.value = cfg.maxConsecutiveFailures || 3;
+    if (cooldownInput) cooldownInput.value = cfg.cooldownMinutes || 10;
+    if (totalCountEl) totalCountEl.textContent = String(sum.total || 0);
+
+    if (wsSavedHint) {
+      if (cfg.hasWebshareDownloadUrl) {
+        wsSavedHint.classList.remove('hidden');
+        wsSavedHint.textContent = 'URL tersimpan: ' + (cfg.maskedWebshareDownloadUrl || '');
+      } else {
+        wsSavedHint.classList.add('hidden');
+      }
+    }
+
+    const isActive = Boolean(cfg.enabled && cfg.assignmentMode && cfg.assignmentMode !== 'off');
+    if (healthBadge) {
+      healthBadge.textContent = isActive
+        ? ('ON • ' + sum.healthyCount + '/' + sum.total + ' OK')
+        : 'OFF (Direct)';
+      healthBadge.className = 'px-2.5 py-0.5 text-xs font-semibold rounded-full border ' + (
+        isActive
+          ? 'bg-emerald-900/40 text-emerald-300 border-emerald-500/40'
+          : 'bg-dark-300 text-gray-300 border-dark-100'
+      );
+    }
+
+    if (fullSummary) {
+      fullSummary.textContent = isActive
+        ? ('Proxy: ON (' + cfg.assignmentMode + ' • ' + sum.enabledCount + ')')
+        : 'Proxy: OFF (Direct)';
+      fullSummary.className = 'text-[11px] px-2 py-0.5 rounded-full border ' + (
+        isActive
+          ? 'bg-emerald-900/40 text-emerald-300 border-emerald-500/40'
+          : 'bg-dark-400 text-gray-400 border-dark-100'
+      );
+    }
+
+    if (tableBody) {
+      tableBody.textContent = '';
+      const list = Array.isArray(cfg.proxies) ? cfg.proxies : [];
+      if (list.length === 0) {
+        const tr = document.createElement('tr');
+        const td = document.createElement('td');
+        td.colSpan = 6;
+        td.className = 'py-4 text-center text-gray-500';
+        td.textContent = 'Belum ada proxy tersimpan. Gunakan Sync dari Webshare atau tempel daftar proxy di atas.';
+        tr.appendChild(td);
+        tableBody.appendChild(tr);
+      } else {
+        list.forEach(function(px) {
+          const tr = document.createElement('tr');
+          const tdUrl = document.createElement('td');
+          tdUrl.className = 'py-2 pr-4 font-mono whitespace-nowrap';
+          tdUrl.textContent = px.maskedUrl || '-';
+          tr.appendChild(tdUrl);
+
+          const tdSrc = document.createElement('td');
+          tdSrc.className = 'py-2 pr-4 uppercase';
+          tdSrc.textContent = px.source || 'manual';
+          tr.appendChild(tdSrc);
+
+          const tdSt = document.createElement('td');
+          tdSt.className = 'py-2 pr-4';
+          const badge = document.createElement('span');
+          const st = px.lastStatus || 'untested';
+          const cls = st === 'ok' ? 'bg-emerald-900/50 text-emerald-300' :
+            (st === 'blocked' ? 'bg-amber-900/50 text-amber-300' :
+            (st === 'dead' ? 'bg-red-900/50 text-red-300' : 'bg-dark-200 text-gray-300'));
+          badge.className = 'px-2 py-0.5 rounded uppercase text-[10px] font-semibold ' + cls;
+          badge.textContent = st;
+          tdSt.appendChild(badge);
+          tr.appendChild(tdSt);
+
+          const tdLat = document.createElement('td');
+          tdLat.className = 'py-2 pr-4 whitespace-nowrap';
+          tdLat.textContent = px.latencyMs != null ? (px.latencyMs + ' ms') : '-';
+          tr.appendChild(tdLat);
+
+          const tdErr = document.createElement('td');
+          tdErr.className = 'py-2 pr-4 text-gray-400';
+          tdErr.textContent = px.lastError || '-';
+          tr.appendChild(tdErr);
+
+          const tdAct = document.createElement('td');
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'proxy-delete-btn text-red-400 hover:text-red-300';
+          delBtn.dataset.proxyId = px.id;
+          delBtn.textContent = 'Hapus';
+          tdAct.appendChild(delBtn);
+          tr.appendChild(tdAct);
+
+          tableBody.appendChild(tr);
+        });
+      }
+    }
+
+    syncModeUi();
+  }
+
+  if (modeSelect) {
+    modeSelect.addEventListener('change', syncModeUi);
+    syncModeUi();
+  }
+
+  if (form) {
+    form.addEventListener('submit', async function(e) {
+      e.preventDefault();
+      const payload = {
+        enabled: Boolean(enabledCb && enabledCb.checked),
+        assignmentMode: modeSelect ? modeSelect.value : 'off',
+        branchesPerProxy: parseInt(bppInput ? bppInput.value : '2', 10),
+        defaultProtocol: protoSelect ? protoSelect.value : 'http',
+        maxConsecutiveFailures: parseInt(maxFailInput ? maxFailInput.value : '3', 10),
+        cooldownMinutes: parseInt(cooldownInput ? cooldownInput.value : '10', 10),
+        webshareDownloadUrl: wsUrlInput ? wsUrlInput.value.trim() : '',
+        proxiesText: textarea ? textarea.value : '',
+        replaceProxies: Boolean(replaceCb && replaceCb.checked)
+      };
+
+      try {
+        const res = await fetch('/api/admin/scraper/proxies', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          showProxyFeedback(data.error || 'Gagal menyimpan pengaturan proxy', true);
+          return;
+        }
+        renderProxyConfig(data.data);
+        if (textarea) textarea.value = '';
+        if (wsUrlInput) wsUrlInput.value = '';
+        showProxyFeedback(data.message || 'Pengaturan proxy tersimpan.', false);
+      } catch (err) {
+        showProxyFeedback('Error: ' + err.message, true);
+      }
+    });
+  }
+
+  if (syncWsBtn) {
+    syncWsBtn.addEventListener('click', async function() {
+      syncWsBtn.disabled = true;
+      try {
+        const res = await fetch('/api/admin/scraper/proxies/sync-webshare', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({
+            downloadUrl: wsUrlInput ? wsUrlInput.value.trim() : '',
+            defaultProtocol: protoSelect ? protoSelect.value : 'http',
+            replaceProxies: true
+          })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          showProxyFeedback(data.error || 'Gagal sync dari Webshare', true);
+          return;
+        }
+        renderProxyConfig(data.data);
+        if (wsUrlInput) wsUrlInput.value = '';
+        showProxyFeedback(data.message || 'Sync Webshare berhasil.', false);
+      } catch (err) {
+        showProxyFeedback('Error sync Webshare: ' + err.message, true);
+      } finally {
+        syncWsBtn.disabled = false;
+      }
+    });
+  }
+
+  if (testBtn) {
+    testBtn.addEventListener('click', async function() {
+      testBtn.disabled = true;
+      showProxyFeedback('Sedang menguji semua proxy...', false);
+      try {
+        const res = await fetch('/api/admin/scraper/proxies/test', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ source: sourceSelect ? sourceSelect.value : 'shinigami' })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          showProxyFeedback(data.error || 'Gagal menguji proxy', true);
+          return;
+        }
+        renderProxyConfig(data.data);
+        showProxyFeedback(data.message || 'Pengujian proxy selesai.', false);
+      } catch (err) {
+        showProxyFeedback('Error menguji proxy: ' + err.message, true);
+      } finally {
+        testBtn.disabled = false;
+      }
+    });
+  }
+
+  if (removeDeadBtn) {
+    removeDeadBtn.addEventListener('click', async function() {
+      if (!confirm('Hapus semua proxy berstatus DEAD dari daftar?')) return;
+      try {
+        const res = await fetch('/api/admin/scraper/proxies', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ removeDeadProxies: true })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          showProxyFeedback(data.error || 'Gagal menghapus proxy mati', true);
+          return;
+        }
+        renderProxyConfig(data.data);
+        showProxyFeedback('Proxy berstatus DEAD telah dihapus.', false);
+      } catch (err) {
+        showProxyFeedback('Error: ' + err.message, true);
+      }
+    });
+  }
+
+  if (tableBody) {
+    tableBody.addEventListener('click', async function(e) {
+      const btn = e.target.closest('.proxy-delete-btn');
+      if (!btn) return;
+      const proxyId = btn.dataset.proxyId;
+      if (!proxyId || !confirm('Hapus proxy ini dari daftar?')) return;
+      try {
+        const res = await fetch('/api/admin/scraper/proxies', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ removeProxyIds: [proxyId] })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          showProxyFeedback(data.error || 'Gagal menghapus proxy', true);
+          return;
+        }
+        renderProxyConfig(data.data);
+        showProxyFeedback('Proxy dihapus.', false);
+      } catch (err) {
+        showProxyFeedback('Error: ' + err.message, true);
       }
     });
   }

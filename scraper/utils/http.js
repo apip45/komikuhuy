@@ -10,6 +10,8 @@
 const axios = require('axios');
 const config = require('../config/scraper.config');
 const logger = require('../config/logger');
+const { getBranchContext } = require('./branchContext');
+const { isProxyOrBlockError } = require('./proxyManager');
 
 /**
  * Create configured axios instance
@@ -72,29 +74,63 @@ httpClient.interceptors.response.use(
  * @returns {Promise<string>} HTML content
  */
 const fetchHtml = async (url, extraHeaders = {}) => {
-  const options = {};
-  
-  // If extra headers provided, merge them
-  if (Object.keys(extraHeaders).length > 0) {
+  const ctx = getBranchContext();
+  let proxyEntry = null;
+  let axiosProxyConfig = {};
+
+  if (ctx && ctx.proxyManager) {
+    const acquired = ctx.proxyManager.getAxiosConfigForBranch(ctx.branchId);
+    proxyEntry = acquired.proxyEntry;
+    axiosProxyConfig = acquired.axiosConfig;
+  }
+
+  const options = { ...axiosProxyConfig };
+  const hasExplicitUa = Object.keys(extraHeaders).some(k => k.toLowerCase() === 'user-agent');
+  if (Object.keys(extraHeaders).length > 0 || (ctx && ctx.userAgent && !hasExplicitUa)) {
     options.headers = {
       ...config.http.headers,
+      ...(ctx && ctx.userAgent && !hasExplicitUa ? { 'User-Agent': ctx.userAgent } : {}),
       ...extraHeaders
     };
   }
-  
-  const response = await httpClient.get(url, {
-    responseType: 'text',
-    ...options
-  });
-  
+
+  let response;
+  try {
+    response = await httpClient.get(url, {
+      responseType: 'text',
+      ...options
+    });
+  } catch (error) {
+    if (proxyEntry) {
+      ctx.proxyManager.reportFailure(proxyEntry.id, error, { branchId: ctx.branchId });
+    }
+    throw error;
+  }
+
   if (response.status === 404) {
-    throw new Error(`Page not found: ${url}`);
+    if (proxyEntry) {
+      ctx.proxyManager.reportSuccess(proxyEntry.id);
+    }
+    const err = new Error(`Page not found: ${url}`);
+    err.statusCode = 404;
+    err.response = { status: 404, headers: response.headers };
+    throw err;
   }
-  
+
   if (response.status >= 400) {
-    throw new Error(`HTTP ${response.status}: ${url}`);
+    const err = new Error(`HTTP ${response.status}: ${url}`);
+    err.statusCode = response.status;
+    err.response = { status: response.status, headers: response.headers };
+    if (proxyEntry && isProxyOrBlockError(err)) {
+      ctx.proxyManager.reportFailure(proxyEntry.id, err, { branchId: ctx.branchId });
+    }
+    throw err;
   }
-  
+
+  if (proxyEntry) {
+    ctx.proxyManager.reportSuccess(proxyEntry.id);
+  }
+
   return response.data;
 };
 
@@ -106,12 +142,7 @@ const fetchHtml = async (url, extraHeaders = {}) => {
  * @returns {Promise<string>} HTML content
  */
 const fetchWithHeaders = async (url, headers = {}) => {
-  return fetchHtml(url, {
-    headers: {
-      ...config.http.headers,
-      ...headers
-    }
-  });
+  return fetchHtml(url, headers);
 };
 
 /**

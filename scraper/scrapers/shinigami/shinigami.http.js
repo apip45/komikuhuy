@@ -16,6 +16,8 @@ const axios = require('axios');
 const config = require('../../config/scraper.config');
 const logger = require('../../config/logger');
 const { withRetry } = require('../../utils/retry');
+const { getBranchContext } = require('../../utils/branchContext');
+const { isProxyOrBlockError } = require('../../utils/proxyManager');
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CLOUDFLARE_STATUS_CODES = new Set([403, 429, 503, 520, 521, 522, 523, 524, 525, 526]);
@@ -98,8 +100,10 @@ const isCloudflareBlock = (responseOrError) => {
  */
 const buildHeaders = (extraHeaders = {}) => {
   const baseUrl = config.shinigami.baseUrl.replace(/\/+$/, '');
+  const ctx = getBranchContext();
+  const hasExplicitUa = Object.keys(extraHeaders).some(k => k.toLowerCase() === 'user-agent');
   const headers = {
-    'User-Agent': getNextUserAgent(),
+    'User-Agent': (!hasExplicitUa && ctx && ctx.userAgent) ? ctx.userAgent : getNextUserAgent(),
     'Accept': 'application/json, text/plain, */*',
     'Accept-Language': 'en-US,en;q=0.9,id;q=0.8',
     'Origin': baseUrl,
@@ -141,35 +145,65 @@ const fetchShinigamiJson = async (endpointOrUrl, options = {}) => {
   const operation = options.operation || `shinigami:${endpointOrUrl}`;
 
   return withRetry(async () => {
+    const ctx = getBranchContext();
+    let proxyEntry = null;
+    let axiosProxyConfig = {};
+
+    if (ctx && ctx.proxyManager) {
+      const acquired = ctx.proxyManager.getAxiosConfigForBranch(ctx.branchId);
+      proxyEntry = acquired.proxyEntry;
+      axiosProxyConfig = acquired.axiosConfig;
+    }
+
     const headers = buildHeaders(options.headers || {});
     logger.debug(`Shinigami API GET: ${url}`);
 
-    const response = await axios.get(url, {
-      timeout,
-      headers,
-      validateStatus: (status) => status < 500,
-      decompress: true,
-      maxRedirects: 5
-    });
+    let response;
+    try {
+      response = await axios.get(url, {
+        timeout,
+        headers,
+        validateStatus: (status) => status < 500,
+        decompress: true,
+        maxRedirects: 5,
+        ...axiosProxyConfig
+      });
+    } catch (error) {
+      if (proxyEntry) {
+        ctx.proxyManager.reportFailure(proxyEntry.id, error, { branchId: ctx.branchId });
+      }
+      throw error;
+    }
 
     if (isCloudflareBlock(response)) {
-      throw new CloudflareBlockError(
+      const err = new CloudflareBlockError(
         `Cloudflare protection blocked request to ${url} (HTTP ${response.status}). Set CF_CLEARANCE or retry later.`,
         { url, status: response.status }
       );
+      err.statusCode = response.status;
+      err.response = { status: response.status, headers: response.headers };
+      if (proxyEntry) {
+        ctx.proxyManager.reportFailure(proxyEntry.id, err, { branchId: ctx.branchId });
+      }
+      throw err;
     }
 
     if (response.status === 404) {
+      if (proxyEntry) {
+        ctx.proxyManager.reportSuccess(proxyEntry.id);
+      }
       const err = new Error(`Shinigami resource not found (404): ${url}`);
       err.statusCode = 404;
+      err.response = { status: 404, headers: response.headers };
       throw err;
     }
 
     if (response.status >= 400) {
       const err = new Error(`Shinigami API HTTP ${response.status}: ${url}`);
       err.statusCode = response.status;
-      if (response.status === 429) {
-        err.response = { status: 429 };
+      err.response = { status: response.status, headers: response.headers };
+      if (proxyEntry && isProxyOrBlockError(err)) {
+        ctx.proxyManager.reportFailure(proxyEntry.id, err, { branchId: ctx.branchId });
       }
       throw err;
     }
@@ -190,6 +224,10 @@ const fetchShinigamiJson = async (endpointOrUrl, options = {}) => {
 
     if (payload.data === undefined) {
       throw new Error(`Invalid Shinigami API payload (missing "data" field): ${url}`);
+    }
+
+    if (proxyEntry) {
+      ctx.proxyManager.reportSuccess(proxyEntry.id);
     }
 
     return payload;
