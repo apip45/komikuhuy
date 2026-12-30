@@ -1,247 +1,208 @@
-<!-- 
+<!--
   ===========================================
-  AF-Komik V2 - Reading History Page
+  AF-Komik V2 - Reading History Page (Cobalt Glass Editorial)
   ===========================================
-  
-  Displays user's reading history (recently read comics).
-  Features:
-  - List of recently read comics with last chapter
-  - Resume reading button
-  - Remove single entry
-  - Clear all history
-  - Pagination
-  - Empty state
-  
-  Data passed from controller:
-  - history: Array of history objects
-  - pagination: Pagination metadata
-  - user: Current user
 -->
+<%
+  const safeHistory = (typeof history !== 'undefined' && Array.isArray(history)) ? history : [];
+  const safePagination = (typeof pagination !== 'undefined' && pagination) ? pagination : { current: 1, total: 1, totalItems: 0, hasNext: false, hasPrev: false };
+  const safeQuery = (typeof query !== 'undefined' && query) ? query : {};
+%>
 
-<section class="py-8 md:py-12">
-  <div class="container mx-auto px-4">
-    
-    <!-- Page Header -->
-    <div class="mb-8 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-      <div>
-        <h1 class="text-3xl md:text-4xl font-bold text-white mb-2">
-          <span class="text-neon-400">📖</span> Riwayat Bacaan
-        </h1>
-        <p class="text-gray-400">
-          <% if (pagination.totalItems > 0) { %>
-            Kamu telah membaca <span class="text-neon-400 font-semibold"><%= pagination.totalItems %></span> komik
-          <% } else { %>
-            Belum ada riwayat bacaan
-          <% } %>
-        </p>
-      </div>
-      
-      <!-- Action buttons -->
-      <div class="flex gap-3">
-        <% if (pagination.totalItems > 0) { %>
+<section class="space-y-6">
+  <!-- Header -->
+  <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+    <div>
+      <h1 class="font-display text-3xl sm:text-4xl font-extrabold text-primary">Riwayat Bacaan</h1>
+      <p class="text-secondary text-sm sm:text-base mt-1">
+        <% if (safePagination.totalItems > 0) { %>
+          Kamu telah membaca <span class="text-accent font-semibold tabular-nums"><%= safePagination.totalItems.toLocaleString('id-ID') %></span> komik
+        <% } else { %>
+          Belum ada riwayat bacaan tersimpan
+        <% } %>
+      </p>
+    </div>
+
+    <div class="flex flex-wrap gap-2.5">
+      <% if (safePagination.totalItems > 0) { %>
         <form action="/my/history/clear" method="POST" onsubmit="return confirm('Hapus semua riwayat bacaan?')">
-          <button type="submit" class="px-4 py-2 bg-red-600/80 text-white rounded-lg hover:bg-red-500 transition-colors flex items-center gap-2">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+          <button
+            type="submit"
+            class="btn-glass min-h-[42px] px-4 rounded-xl text-sm text-red-500 dark:text-red-400 border-red-500/30 hover:bg-red-500/10 hover:border-red-500/50 hover:text-red-500"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0" />
             </svg>
-            Hapus Semua
+            <span>Hapus Semua</span>
           </button>
         </form>
-        <% } %>
-        <a href="/comics" class="px-4 py-2 bg-dark-300 text-gray-300 rounded-lg hover:bg-dark-200 transition-colors flex items-center gap-2">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"></path>
-          </svg>
-          Jelajahi Komik
-        </a>
-      </div>
+      <% } %>
+
+      <a href="/comics" class="btn-glass min-h-[42px] px-4 rounded-xl text-sm">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+        </svg>
+        <span>Jelajahi Komik</span>
+      </a>
     </div>
-    
-    <!-- Success/Error Messages -->
-    <% if (query && (query.success || query.error || query.info)) { %>
-    <% const msg = query.success || query.error || query.info; %>
-    <% const type = query.success ? 'success' : (query.error ? 'error' : 'info'); %>
-    <div class="mb-6 p-4 rounded-lg <%= type === 'success' ? 'bg-green-900/30 border border-green-700 text-green-400' : (type === 'error' ? 'bg-red-900/30 border border-red-700 text-red-400' : 'bg-blue-900/30 border border-blue-700 text-blue-400') %>">
+  </div>
+
+  <!-- Flash Messages -->
+  <% if (safeQuery.success || safeQuery.error || safeQuery.info) { %>
+    <%
+      const msg = safeQuery.success || safeQuery.error || safeQuery.info;
+      const msgClass = safeQuery.success
+        ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+        : (safeQuery.error
+          ? 'border-red-500/35 bg-red-500/10 text-red-700 dark:text-red-300'
+          : 'border-sky-500/35 bg-sky-500/10 text-sky-700 dark:text-sky-300');
+    %>
+    <div class="rounded-2xl border px-4 py-3 text-sm font-medium <%= msgClass %>" role="status">
       <%= msg %>
     </div>
-    <% } %>
-    
-    <!-- History List -->
-    <% if (history.length === 0) { %>
+  <% } %>
+
+  <% if (safeHistory.length === 0) { %>
     <!-- Empty State -->
-    <div class="flex flex-col items-center justify-center py-20">
-      <svg class="w-24 h-24 text-gray-600 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+    <div class="surface-card rounded-3xl py-16 px-6 text-center">
+      <svg class="w-14 h-14 text-muted mx-auto mb-4 opacity-60" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24" aria-hidden="true">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6l3.75 2.25M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
       </svg>
-      <h3 class="text-xl font-semibold text-gray-400 mb-2">Belum Ada Riwayat</h3>
-      <p class="text-gray-500 mb-6 text-center">Mulai baca komik untuk melihat riwayat bacaanmu di sini.</p>
-      <a href="/comics" class="px-6 py-3 bg-neon-600 text-white font-semibold rounded-lg hover:bg-neon-500 transition-colors">
+      <h2 class="font-display text-xl sm:text-2xl font-bold text-primary mb-2">Belum Ada Riwayat</h2>
+      <p class="text-secondary text-sm max-w-md mx-auto">
+        Mulai baca komik favoritmu agar progres chapter terakhir otomatis tersimpan di sini.
+      </p>
+      <a href="/comics" class="btn-primary mt-6 min-h-[44px] px-6 rounded-xl text-sm">
         Jelajahi Komik
       </a>
     </div>
-    <% } else { %>
-    
-    <!-- History Cards -->
-    <div class="space-y-4">
-      <% history.forEach(function(item) { %>
-      <div class="bg-dark-400 rounded-lg border border-dark-100 hover:border-neon-600/30 transition-all duration-300 overflow-hidden">
-        <div class="flex flex-col sm:flex-row">
+  <% } else { %>
+    <!-- 2-Column History Cards Grid on Desktop -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <% safeHistory.forEach(function (item) { %>
+        <%
+          const comicTitle = (item.cachedData && item.cachedData.comicTitle) ? item.cachedData.comicTitle : item.comicParam;
+          const chapterLabel = (item.cachedData && item.cachedData.chapterLabel) ? item.cachedData.chapterLabel : item.chapterParam;
+          const thumb = (item.cachedData && item.cachedData.comicThumbnail) ? item.cachedData.comicThumbnail : null;
+        %>
+        <article class="comic-card rounded-2xl p-4 flex gap-4 group">
           <!-- Thumbnail -->
-          <a href="/comics/<%= item.comicParam %>" class="sm:w-32 flex-shrink-0">
-            <div class="aspect-[3/4] sm:h-full relative overflow-hidden">
-              <% if (item.cachedData && item.cachedData.comicThumbnail) { %>
-              <img 
-                src="<%= item.cachedData.comicThumbnail %>" 
-                alt="<%= item.cachedData.comicTitle %>"
-                class="w-full h-full object-cover"
+          <a href="/comics/<%= item.comicParam %>" class="w-20 sm:w-24 aspect-[3/4] rounded-xl overflow-hidden bg-subtle flex-shrink-0 block">
+            <% if (thumb) { %>
+              <img
+                src="<%= thumb %>"
+                alt="<%= comicTitle %>"
+                class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
                 loading="lazy"
                 referrerpolicy="no-referrer"
                 onerror="this.onerror=null; this.src='/images/no-cover.png';"
               >
-              <% } else { %>
-              <div class="w-full h-full bg-dark-300 flex items-center justify-center">
-                <svg class="w-10 h-10 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
+            <% } else { %>
+              <div class="w-full h-full flex items-center justify-center text-muted">
+                <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909M3.75 21h16.5A1.5 1.5 0 0021.75 19.5V4.5A1.5 1.5 0 0020.25 3H3.75A1.5 1.5 0 002.25 4.5v15A1.5 1.5 0 003.75 21z" />
                 </svg>
               </div>
-              <% } %>
-            </div>
+            <% } %>
           </a>
-          
+
           <!-- Content -->
-          <div class="flex-1 p-4 flex flex-col justify-between">
-            <div>
-              <!-- Comic Title -->
+          <div class="flex-1 min-w-0 flex flex-col justify-between gap-3">
+            <div class="space-y-1.5">
               <a href="/comics/<%= item.comicParam %>" class="block">
-                <h3 class="text-lg font-semibold text-white hover:text-neon-400 transition-colors line-clamp-1">
-                  <%= item.cachedData && item.cachedData.comicTitle ? item.cachedData.comicTitle : item.comicParam %>
+                <h3 class="font-display text-base font-bold text-primary line-clamp-1 group-hover:text-accent transition-colors" title="<%= comicTitle %>">
+                  <%= comicTitle %>
                 </h3>
               </a>
-              
-              <!-- Last Read Chapter -->
-              <a 
-                href="/comics/<%= item.comicParam %>/<%= item.chapterParam %>" 
-                class="inline-block mt-2 text-sm text-neon-400 hover:text-neon-300 transition-colors"
-              >
-                <span class="flex items-center gap-1">
-                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"></path>
-                  </svg>
-                  Terakhir: <%= item.cachedData && item.cachedData.chapterLabel ? item.cachedData.chapterLabel : item.chapterParam %>
-                </span>
-              </a>
-              
-              <!-- Last Read Time -->
-              <p class="text-xs text-gray-500 mt-2">
-                <svg class="w-4 h-4 inline mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path>
-                </svg>
-                Dibaca: <%= new Date(item.lastReadAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }) %>
-              </p>
+
+              <div>
+                <a
+                  href="/comics/<%= item.comicParam %>/<%= item.chapterParam %>"
+                  class="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-lg bg-accent-soft text-accent hover:opacity-80 transition-opacity"
+                >
+                  <span>Terakhir: <%= chapterLabel %></span>
+                </a>
+              </div>
+
+              <% if (item.lastReadAt) { %>
+                <p class="text-xs text-muted tabular-nums">
+                  Dibaca <%= new Date(item.lastReadAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) %>
+                </p>
+              <% } %>
             </div>
-            
-            <!-- Action Buttons -->
-            <div class="mt-4 flex flex-wrap gap-2">
-              <!-- Resume Reading -->
-              <a 
-                href="/resume/<%= item.comicParam %>" 
-                class="px-4 py-2 bg-neon-600 text-white text-sm font-medium rounded-lg hover:bg-neon-500 transition-colors flex items-center gap-2"
-              >
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"></path>
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
-                </svg>
+
+            <!-- Action Row -->
+            <div class="flex flex-wrap items-center gap-2">
+              <a href="/resume/<%= item.comicParam %>" class="btn-primary h-9 px-3.5 rounded-xl text-xs">
                 Lanjutkan
               </a>
-              
-              <!-- View Comic -->
-              <a 
-                href="/comics/<%= item.comicParam %>" 
-                class="px-4 py-2 bg-dark-300 text-gray-300 text-sm font-medium rounded-lg hover:bg-dark-200 transition-colors flex items-center gap-2"
-              >
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path>
-                </svg>
+              <a href="/comics/<%= item.comicParam %>" class="btn-glass h-9 px-3.5 rounded-xl text-xs">
                 Detail
               </a>
-              
-              <!-- Remove from History -->
               <form action="/my/history/<%= item.comicParam %>/remove" method="POST" class="inline" onsubmit="return confirm('Hapus dari riwayat?')">
-                <button 
-                  type="submit" 
-                  class="px-4 py-2 bg-dark-300 text-red-400 text-sm font-medium rounded-lg hover:bg-red-600/20 transition-colors flex items-center gap-2"
+                <button
+                  type="submit"
+                  class="btn-glass h-9 px-3 rounded-xl text-xs text-secondary hover:text-red-500 dark:hover:text-red-400 hover:border-red-500/40"
                   title="Hapus dari Riwayat"
                 >
-                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
-                  </svg>
                   Hapus
                 </button>
               </form>
             </div>
           </div>
-        </div>
-      </div>
+        </article>
       <% }); %>
     </div>
-    
-    <!-- Pagination -->
-    <% if (pagination.total > 1) { %>
-    <div class="mt-12 flex justify-center">
-      <nav class="flex items-center gap-2">
-        <!-- Previous Button -->
-        <% if (pagination.hasPrev) { %>
-        <a href="/my/history?page=<%= pagination.current - 1 %>" class="px-4 py-2 bg-dark-300 text-gray-300 rounded-lg hover:bg-dark-200 transition-colors">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>
-          </svg>
-        </a>
-        <% } else { %>
-        <span class="px-4 py-2 bg-dark-400 text-gray-600 rounded-lg cursor-not-allowed">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>
-          </svg>
-        </span>
-        <% } %>
-        
-        <!-- Page Numbers -->
-        <% 
+
+    <!-- Glass Pill Pagination -->
+    <% if (safePagination.total > 1) { %>
+      <%
         const maxPages = 5;
-        let startPage = Math.max(1, pagination.current - Math.floor(maxPages / 2));
-        let endPage = Math.min(pagination.total, startPage + maxPages - 1);
+        let startPage = Math.max(1, safePagination.current - Math.floor(maxPages / 2));
+        let endPage = Math.min(safePagination.total, startPage + maxPages - 1);
         if (endPage - startPage + 1 < maxPages) {
           startPage = Math.max(1, endPage - maxPages + 1);
         }
-        %>
-        
-        <% for (let i = startPage; i <= endPage; i++) { %>
-        <a 
-          href="/my/history?page=<%= i %>" 
-          class="px-4 py-2 rounded-lg transition-colors <%= i === pagination.current ? 'bg-neon-600 text-white' : 'bg-dark-300 text-gray-300 hover:bg-dark-200' %>"
-        >
-          <%= i %>
-        </a>
-        <% } %>
-        
-        <!-- Next Button -->
-        <% if (pagination.hasNext) { %>
-        <a href="/my/history?page=<%= pagination.current + 1 %>" class="px-4 py-2 bg-dark-300 text-gray-300 rounded-lg hover:bg-dark-200 transition-colors">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>
-          </svg>
-        </a>
-        <% } else { %>
-        <span class="px-4 py-2 bg-dark-400 text-gray-600 rounded-lg cursor-not-allowed">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>
-          </svg>
-        </span>
-        <% } %>
-      </nav>
-    </div>
+      %>
+      <div class="pt-4 flex justify-center">
+        <nav class="glass-surface rounded-2xl p-1.5 inline-flex items-center gap-1" aria-label="Navigasi halaman riwayat">
+          <% if (safePagination.hasPrev) { %>
+            <a href="/my/history?page=<%= safePagination.current - 1 %>" aria-label="Halaman sebelumnya" class="w-10 h-10 rounded-xl flex items-center justify-center text-secondary hover:text-primary hover:bg-subtle transition-colors">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
+              </svg>
+            </a>
+          <% } else { %>
+            <span class="w-10 h-10 rounded-xl flex items-center justify-center text-muted opacity-40 cursor-not-allowed" aria-disabled="true">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
+              </svg>
+            </span>
+          <% } %>
+
+          <% for (let i = startPage; i <= endPage; i++) { %>
+            <% if (i === safePagination.current) { %>
+              <span aria-current="page" class="min-w-[40px] h-10 px-2.5 rounded-xl flex items-center justify-center text-sm font-semibold btn-primary tabular-nums"><%= i %></span>
+            <% } else { %>
+              <a href="/my/history?page=<%= i %>" class="min-w-[40px] h-10 px-2.5 rounded-xl flex items-center justify-center text-sm text-secondary hover:text-primary hover:bg-subtle transition-colors tabular-nums"><%= i %></a>
+            <% } %>
+          <% } %>
+
+          <% if (safePagination.hasNext) { %>
+            <a href="/my/history?page=<%= safePagination.current + 1 %>" aria-label="Halaman berikutnya" class="w-10 h-10 rounded-xl flex items-center justify-center text-secondary hover:text-primary hover:bg-subtle transition-colors">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
+              </svg>
+            </a>
+          <% } else { %>
+            <span class="w-10 h-10 rounded-xl flex items-center justify-center text-muted opacity-40 cursor-not-allowed" aria-disabled="true">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
+              </svg>
+            </span>
+          <% } %>
+        </nav>
+      </div>
     <% } %>
-    
-    <% } %>
-  </div>
+  <% } %>
 </section>
