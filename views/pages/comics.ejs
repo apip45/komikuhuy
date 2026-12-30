@@ -1,360 +1,381 @@
-<!-- 
+<!--
   ===========================================
-  AF-Komik V2 - Comics List Page
+  AF-Komik V2 - Catalog Page (Cobalt Glass Editorial)
   ===========================================
-  
-  Displays a grid of all available comics.
-  Features:
-  - Thumbnail grid layout
-  - Comic title and latest chapter
-  - Genre tags
-  - Pagination
-  - Responsive design (mobile-friendly)
-  
-  Data passed from controller:
-  - comics: Array of comic objects
-  - pagination: Pagination metadata
-  - user: Current user (if logged in)
 -->
-
 <%
-  const activeType = search.type || '';
-  const activeStatus = search.status || '';
-  const activeSort = search.sort || 'latest';
-  const hasFilters = Boolean(search.keyword || search.genre || activeType || activeStatus || (activeSort && activeSort !== 'latest'));
-  const buildPageUrl = (pageNum) => {
-    const qs = [`page=${pageNum}`, `limit=${pagination.limit}`];
-    if (search.keyword) qs.push(`search=${encodeURIComponent(search.keyword)}`);
-    if (search.genre) qs.push(`genre=${encodeURIComponent(search.genre)}`);
-    if (activeType) qs.push(`type=${encodeURIComponent(activeType)}`);
-    if (activeStatus) qs.push(`status=${encodeURIComponent(activeStatus)}`);
-    if (activeSort && activeSort !== 'latest') qs.push(`sort=${encodeURIComponent(activeSort)}`);
+  const safeSearch = (typeof search !== 'undefined' && search) ? search : {};
+  const safePagination = (typeof pagination !== 'undefined' && pagination) ? pagination : { current: 1, total: 1, limit: 20, totalItems: 0, hasNext: false, hasPrev: false };
+  const safeComics = (typeof comics !== 'undefined' && Array.isArray(comics)) ? comics : [];
+  const safeGenres = (typeof allGenres !== 'undefined' && Array.isArray(allGenres)) ? allGenres : [];
+
+  const activeKeyword = safeSearch.keyword || '';
+  const activeGenre = safeSearch.genre || '';
+  const activeType = safeSearch.type || '';
+  const activeStatus = safeSearch.status || '';
+  const activeSort = safeSearch.sort || 'latest';
+  const hasFilters = Boolean(activeKeyword || activeGenre || activeType || activeStatus || (activeSort && activeSort !== 'latest'));
+
+  const buildFilterUrl = (overrides) => {
+    const next = Object.assign({
+      page: 1,
+      limit: safePagination.limit,
+      search: activeKeyword,
+      genre: activeGenre,
+      type: activeType,
+      status: activeStatus,
+      sort: activeSort
+    }, overrides || {});
+
+    const qs = [`page=${next.page}`, `limit=${next.limit}`];
+    if (next.search) qs.push(`search=${encodeURIComponent(next.search)}`);
+    if (next.genre) qs.push(`genre=${encodeURIComponent(next.genre)}`);
+    if (next.type) qs.push(`type=${encodeURIComponent(next.type)}`);
+    if (next.status) qs.push(`status=${encodeURIComponent(next.status)}`);
+    if (next.sort && next.sort !== 'latest') qs.push(`sort=${encodeURIComponent(next.sort)}`);
     return `/comics?${qs.join('&')}`;
   };
+
+  const buildPageUrl = (pageNum) => buildFilterUrl({ page: pageNum });
+
+  const sortLabels = {
+    latest: 'Update Terbaru',
+    newest: 'Baru Ditambahkan',
+    title_asc: 'Judul A-Z',
+    title_desc: 'Judul Z-A'
+  };
+
+  const typeOptions = [
+    { value: '', label: 'Semua' },
+    { value: 'manga', label: 'Manga' },
+    { value: 'manhwa', label: 'Manhwa' },
+    { value: 'manhua', label: 'Manhua' }
+  ];
 %>
-<section class="py-8 md:py-12">
-  <div class="container mx-auto px-4">
-    
-    <!-- Page Header -->
-    <div class="mb-8">
-      <h1 class="text-3xl md:text-4xl font-bold text-white mb-2">Daftar Komik</h1>
-      <p class="text-gray-400">
+
+<section class="space-y-6">
+  <!-- Header & Quick-Type Pills -->
+  <div class="flex flex-col md:flex-row md:items-end justify-between gap-4">
+    <div>
+      <h1 class="font-display text-3xl sm:text-4xl font-extrabold text-primary">Katalog Komik</h1>
+      <p class="text-secondary text-sm sm:text-base mt-1">
         <% if (hasFilters) { %>
-          Hasil pencarian: 
-          <span class="text-neon-400 font-semibold"><%= pagination.totalItems %></span> komik ditemukan
+          Ditemukan <span class="text-accent font-semibold tabular-nums"><%= safePagination.totalItems.toLocaleString('id-ID') %></span> komik sesuai filter
         <% } else { %>
-          Jelajahi koleksi komik kami. Total: 
-          <span class="text-neon-400 font-semibold"><%= pagination.totalItems %></span> komik
+          Menampilkan koleksi dari <span class="text-accent font-semibold tabular-nums"><%= safePagination.totalItems.toLocaleString('id-ID') %></span> judul komik
         <% } %>
       </p>
     </div>
 
-    <!-- Search and Filter Section -->
-    <div class="mb-8 space-y-4">
-      <form action="/comics" method="GET" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
-        <!-- Search Input -->
-        <div class="sm:col-span-2 lg:col-span-4 relative">
-          <input 
-            type="text" 
-            name="search" 
-            placeholder="Cari komik berdasarkan judul..." 
-            value="<%= search.keyword %>"
-            class="w-full px-4 py-3 pl-12 bg-dark-400 text-white rounded-lg border border-dark-100 focus:border-neon-600 focus:outline-none focus:ring-2 focus:ring-neon-600/20 transition-all"
-          >
-          <svg class="w-5 h-5 text-gray-400 absolute left-4 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
-          </svg>
-        </div>
-
-        <!-- Genre Filter -->
-        <div class="lg:col-span-2">
-          <select 
-            name="genre" 
-            class="w-full px-4 py-3 bg-dark-400 text-white rounded-lg border border-dark-100 focus:border-neon-600 focus:outline-none focus:ring-2 focus:ring-neon-600/20 transition-all cursor-pointer"
-            onchange="this.form.submit()"
-          >
-            <option value="">Semua Genre</option>
-            <% if (allGenres && allGenres.length > 0) { %>
-              <% allGenres.forEach(genre => { %>
-                <option value="<%= genre %>" <%= search.genre === genre ? 'selected' : '' %>>
-                  <%= genre %>
-                </option>
-              <% }); %>
-            <% } %>
-          </select>
-        </div>
-
-        <!-- Type Filter -->
-        <div class="lg:col-span-2">
-          <select
-            name="type"
-            class="w-full px-4 py-3 bg-dark-400 text-white rounded-lg border border-dark-100 focus:border-neon-600 focus:outline-none focus:ring-2 focus:ring-neon-600/20 transition-all cursor-pointer"
-            onchange="this.form.submit()"
-          >
-            <option value="">Semua Tipe</option>
-            <option value="manga" <%= activeType === 'manga' ? 'selected' : '' %>>Manga</option>
-            <option value="manhwa" <%= activeType === 'manhwa' ? 'selected' : '' %>>Manhwa</option>
-            <option value="manhua" <%= activeType === 'manhua' ? 'selected' : '' %>>Manhua</option>
-          </select>
-        </div>
-
-        <!-- Status Filter -->
-        <div class="lg:col-span-2">
-          <select
-            name="status"
-            class="w-full px-4 py-3 bg-dark-400 text-white rounded-lg border border-dark-100 focus:border-neon-600 focus:outline-none focus:ring-2 focus:ring-neon-600/20 transition-all cursor-pointer"
-            onchange="this.form.submit()"
-          >
-            <option value="">Semua Status</option>
-            <option value="ongoing" <%= activeStatus === 'ongoing' ? 'selected' : '' %>>Ongoing</option>
-            <option value="completed" <%= activeStatus === 'completed' ? 'selected' : '' %>>Completed</option>
-            <option value="hiatus" <%= activeStatus === 'hiatus' ? 'selected' : '' %>>Hiatus</option>
-          </select>
-        </div>
-
-        <!-- Sort Filter -->
-        <div class="lg:col-span-2">
-          <select
-            name="sort"
-            class="w-full px-4 py-3 bg-dark-400 text-white rounded-lg border border-dark-100 focus:border-neon-600 focus:outline-none focus:ring-2 focus:ring-neon-600/20 transition-all cursor-pointer"
-            onchange="this.form.submit()"
-          >
-            <option value="latest" <%= activeSort === 'latest' ? 'selected' : '' %>>Update Terbaru</option>
-            <option value="newest" <%= activeSort === 'newest' ? 'selected' : '' %>>Baru Ditambahkan</option>
-            <option value="title_asc" <%= activeSort === 'title_asc' ? 'selected' : '' %>>Judul A-Z</option>
-            <option value="title_desc" <%= activeSort === 'title_desc' ? 'selected' : '' %>>Judul Z-A</option>
-          </select>
-        </div>
-
-        <!-- Actions -->
-        <div class="sm:col-span-2 lg:col-span-12 flex flex-wrap gap-3">
-          <button 
-            type="submit" 
-            class="px-6 py-2.5 bg-neon-600 text-white rounded-lg font-semibold hover:bg-neon-700 transition-all neon-glow flex items-center justify-center gap-2"
-          >
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
-            </svg>
-            <span>Cari</span>
-          </button>
-
-          <% if (hasFilters) { %>
-          <a 
-            href="/comics?page=1&limit=<%= pagination.limit %>" 
-            class="px-6 py-2.5 bg-dark-300 text-gray-300 rounded-lg font-semibold hover:bg-dark-200 hover:text-white transition-all flex items-center justify-center gap-2 border border-dark-100"
-          >
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
-            </svg>
-            <span>Reset</span>
-          </a>
-          <% } %>
-        </div>
-      </form>
-
-      <!-- Active Filters Display -->
-      <% if (hasFilters) { %>
-      <div class="flex flex-wrap gap-2 items-center">
-        <span class="text-sm text-gray-400">Filter aktif:</span>
-        <% if (search.keyword) { %>
-        <div class="flex items-center gap-2 px-3 py-1 bg-neon-600/20 text-neon-400 rounded-lg text-sm">
-          <span>"<%= search.keyword %>"</span>
-        </div>
-        <% } %>
-        <% if (search.genre) { %>
-        <div class="flex items-center gap-2 px-3 py-1 bg-purple-600/20 text-purple-400 rounded-lg text-sm">
-          <span><%= search.genre %></span>
-        </div>
-        <% } %>
-        <% if (activeType) { %>
-        <div class="flex items-center gap-2 px-3 py-1 bg-indigo-600/20 text-indigo-300 rounded-lg text-sm uppercase">
-          <span><%= activeType %></span>
-        </div>
-        <% } %>
-        <% if (activeStatus) { %>
-        <div class="flex items-center gap-2 px-3 py-1 bg-emerald-600/20 text-emerald-300 rounded-lg text-sm capitalize">
-          <span><%= activeStatus %></span>
-        </div>
-        <% } %>
-      </div>
-      <% } %>
-    </div>
-    
-    <!-- Comics Grid -->
-    <% if (comics.length === 0) { %>
-    <!-- Empty State -->
-    <div class="flex flex-col items-center justify-center py-20">
-      <svg class="w-24 h-24 text-gray-600 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"></path>
-      </svg>
-      <h3 class="text-xl font-semibold text-gray-400 mb-2">Belum Ada Komik</h3>
-      <p class="text-gray-500">Komik akan segera tersedia.</p>
-    </div>
-    <% } else { %>
-    
-    <!-- Comic Cards Grid -->
-    <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 md:gap-6">
-      <% comics.forEach(function(comic) { %>
-      <a href="/comics/<%= comic.param %>" class="group">
-        <div class="bg-dark-400 rounded-lg overflow-hidden border border-dark-100 hover:border-neon-600/50 transition-all duration-300 hover:shadow-lg hover:shadow-neon-600/10">
-          <!-- Thumbnail -->
-          <div class="aspect-[3/4] relative overflow-hidden">
-            <% if (comic.thumbnail) { %>
-            <img 
-              src="<%= comic.thumbnail %>" 
-              alt="<%= comic.title %>"
-              class="w-full h-full object-cover transform group-hover:scale-105 transition-transform duration-300"
-              loading="lazy"
-              referrerpolicy="no-referrer"
-              onerror="this.onerror=null; this.src='/images/no-cover.png';"
-            >
-            <% } else { %>
-            <div class="w-full h-full bg-dark-300 flex items-center justify-center">
-              <svg class="w-12 h-12 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
-              </svg>
-            </div>
-            <% } %>
-            
-            <!-- Type / Status Micro-Badges -->
-            <% if (comic.comic_type || comic.status) { %>
-            <div class="absolute top-2 left-2 flex flex-wrap gap-1">
-              <% if (comic.comic_type) { %>
-              <span class="px-1.5 py-0.5 text-[10px] font-semibold uppercase rounded bg-black/75 text-purple-300 border border-purple-500/30">
-                <%= comic.comic_type %>
-              </span>
-              <% } %>
-              <% if (comic.status) { %>
-              <span class="px-1.5 py-0.5 text-[10px] font-semibold capitalize rounded bg-black/75 <%= (comic.status || '').toLowerCase() === 'completed' ? 'text-emerald-300 border-emerald-500/30' : 'text-sky-300 border-sky-500/30' %> border">
-                <%= comic.status %>
-              </span>
-              <% } %>
-            </div>
-            <% } %>
-
-            <!-- Latest Chapter Badge -->
-            <% if (comic.latest_chapter) { %>
-            <div class="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/80 to-transparent p-2">
-              <span class="text-xs text-neon-400 font-medium">
-                <%= comic.latest_chapter %>
-              </span>
-            </div>
-            <% } %>
-          </div>
-          
-          <!-- Comic Info -->
-          <div class="p-3">
-            <h3 class="text-sm font-semibold text-white line-clamp-2 group-hover:text-neon-400 transition-colors">
-              <%= comic.title %>
-            </h3>
-            
-            <!-- Genres -->
-            <% if (comic.genres && comic.genres.length > 0) { %>
-            <div class="mt-2 flex flex-wrap gap-1">
-              <% comic.genres.slice(0, 2).forEach(function(genre) { %>
-              <span class="text-xs px-2 py-0.5 rounded bg-dark-300 text-gray-400">
-                <%= genre %>
-              </span>
-              <% }); %>
-              <% if (comic.genres.length > 2) { %>
-              <span class="text-xs px-2 py-0.5 rounded bg-dark-300 text-gray-400">
-                +<%= comic.genres.length - 2 %>
-              </span>
-              <% } %>
-            </div>
-            <% } %>
-          </div>
-        </div>
-      </a>
+    <div class="flex flex-wrap gap-2" role="group" aria-label="Filter tipe komik cepat">
+      <% typeOptions.forEach(function (opt) { %>
+        <a
+          href="<%= buildFilterUrl({ type: opt.value }) %>"
+          class="px-4 py-2 rounded-xl text-sm <%= activeType === opt.value ? 'btn-primary' : 'btn-glass' %>"
+        >
+          <%= opt.label %>
+        </a>
       <% }); %>
     </div>
-    
-    <!-- Pagination -->
-    <% if (pagination.total > 1) { %>
-    <div class="mt-8 flex justify-center">
-      <nav class="flex items-center gap-2">
-        <!-- Previous Button -->
-        <% if (pagination.hasPrev) { %>
-        <a 
-          href="<%= buildPageUrl(pagination.current - 1) %>" 
-          class="px-4 py-2 bg-dark-400 border border-dark-100 rounded-lg text-gray-400 hover:text-white hover:border-neon-600 transition-colors">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>
-          </svg>
-        </a>
-        <% } else { %>
-        <span class="px-4 py-2 bg-dark-400 border border-dark-100 rounded-lg text-gray-600 cursor-not-allowed">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>
-          </svg>
-        </span>
-        <% } %>
-        
-        <!-- Page Numbers -->
-        <div class="flex items-center gap-1">
-          <% 
-          // Show max 5 page numbers centered around current page
-          let startPage = Math.max(1, pagination.current - 2);
-          let endPage = Math.min(pagination.total, startPage + 4);
-          if (endPage - startPage < 4) {
-            startPage = Math.max(1, endPage - 4);
-          }
-          %>
-          
-          <% if (startPage > 1) { %>
-          <a href="<%= buildPageUrl(1) %>" class="px-3 py-2 rounded-lg text-gray-400 hover:text-white hover:bg-dark-300 transition-colors">1</a>
-          <% if (startPage > 2) { %>
-          <span class="px-2 text-gray-600">...</span>
-          <% } %>
-          <% } %>
-          
-          <% for (let i = startPage; i <= endPage; i++) { %>
-          <% if (i === pagination.current) { %>
-          <span class="px-3 py-2 rounded-lg bg-neon-600 text-white font-semibold">
-            <%= i %>
-          </span>
-          <% } else { %>
-          <a href="<%= buildPageUrl(i) %>" class="px-3 py-2 rounded-lg text-gray-400 hover:text-white hover:bg-dark-300 transition-colors">
-            <%= i %>
-          </a>
-          <% } %>
-          <% } %>
-          
-          <% if (endPage < pagination.total) { %>
-          <% if (endPage < pagination.total - 1) { %>
-          <span class="px-2 text-gray-600">...</span>
-          <% } %>
-          <a href="<%= buildPageUrl(pagination.total) %>" class="px-3 py-2 rounded-lg text-gray-400 hover:text-white hover:bg-dark-300 transition-colors"><%= pagination.total %></a>
-          <% } %>
-        </div>
-        
-        <!-- Next Button -->
-        <% if (pagination.hasNext) { %>
-        <a 
-          href="<%= buildPageUrl(pagination.current + 1) %>" 
-          class="px-4 py-2 bg-dark-400 border border-dark-100 rounded-lg text-gray-400 hover:text-white hover:border-neon-600 transition-colors">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>
-          </svg>
-        </a>
-        <% } else { %>
-        <span class="px-4 py-2 bg-dark-400 border border-dark-100 rounded-lg text-gray-600 cursor-not-allowed">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>
-          </svg>
-        </span>
-        <% } %>
-      </nav>
-    </div>
-    
-    <!-- Pagination Info -->
-    <div class="mt-4 text-center text-sm text-gray-500">
-      Halaman <%= pagination.current %> dari <%= pagination.total %> 
-      (<%= (pagination.current - 1) * pagination.limit + 1 %> - <%= Math.min(pagination.current * pagination.limit, pagination.totalItems) %> dari <%= pagination.totalItems %> komik)
-    </div>
-    <% } %>
-    
-    <% } %>
-    
   </div>
+
+  <!-- Liquid Glass Filter Bar -->
+  <div class="glass-surface rounded-2xl p-4 sm:p-5 space-y-4">
+    <form action="/comics" method="GET" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
+      <input type="hidden" name="limit" value="<%= safePagination.limit %>">
+
+      <!-- Search -->
+      <div class="sm:col-span-2 lg:col-span-4 relative">
+        <input
+          type="text"
+          name="search"
+          placeholder="Cari komik berdasarkan judul..."
+          aria-label="Cari komik berdasarkan judul"
+          value="<%= activeKeyword %>"
+          class="input-glass w-full min-h-[44px] pl-10 pr-4 py-2.5 rounded-xl text-sm"
+        >
+        <svg class="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+        </svg>
+      </div>
+
+      <!-- Genre -->
+      <div class="lg:col-span-2">
+        <select
+          name="genre"
+          aria-label="Filter genre"
+          class="input-field w-full min-h-[44px] px-3 py-2.5 rounded-xl text-sm cursor-pointer"
+          onchange="this.form.submit()"
+        >
+          <option value="">Semua Genre</option>
+          <% safeGenres.forEach(function (genre) { %>
+            <option value="<%= genre %>" <%= activeGenre === genre ? 'selected' : '' %>><%= genre %></option>
+          <% }); %>
+        </select>
+      </div>
+
+      <!-- Type -->
+      <div class="lg:col-span-2">
+        <select
+          name="type"
+          aria-label="Filter tipe"
+          class="input-field w-full min-h-[44px] px-3 py-2.5 rounded-xl text-sm cursor-pointer"
+          onchange="this.form.submit()"
+        >
+          <option value="">Semua Tipe</option>
+          <option value="manga" <%= activeType === 'manga' ? 'selected' : '' %>>Manga</option>
+          <option value="manhwa" <%= activeType === 'manhwa' ? 'selected' : '' %>>Manhwa</option>
+          <option value="manhua" <%= activeType === 'manhua' ? 'selected' : '' %>>Manhua</option>
+        </select>
+      </div>
+
+      <!-- Status -->
+      <div class="lg:col-span-2">
+        <select
+          name="status"
+          aria-label="Filter status"
+          class="input-field w-full min-h-[44px] px-3 py-2.5 rounded-xl text-sm cursor-pointer"
+          onchange="this.form.submit()"
+        >
+          <option value="">Semua Status</option>
+          <option value="ongoing" <%= activeStatus === 'ongoing' ? 'selected' : '' %>>Ongoing</option>
+          <option value="completed" <%= activeStatus === 'completed' ? 'selected' : '' %>>Completed</option>
+          <option value="hiatus" <%= activeStatus === 'hiatus' ? 'selected' : '' %>>Hiatus</option>
+        </select>
+      </div>
+
+      <!-- Sort -->
+      <div class="lg:col-span-2">
+        <select
+          name="sort"
+          aria-label="Urutkan komik"
+          class="input-field w-full min-h-[44px] px-3 py-2.5 rounded-xl text-sm cursor-pointer"
+          onchange="this.form.submit()"
+        >
+          <option value="latest" <%= activeSort === 'latest' ? 'selected' : '' %>>Update Terbaru</option>
+          <option value="newest" <%= activeSort === 'newest' ? 'selected' : '' %>>Baru Ditambahkan</option>
+          <option value="title_asc" <%= activeSort === 'title_asc' ? 'selected' : '' %>>Judul A-Z</option>
+          <option value="title_desc" <%= activeSort === 'title_desc' ? 'selected' : '' %>>Judul Z-A</option>
+        </select>
+      </div>
+
+      <!-- Form Actions -->
+      <div class="sm:col-span-2 lg:col-span-12 flex flex-wrap items-center gap-2.5 pt-1">
+        <button type="submit" class="btn-primary min-h-[42px] px-5 rounded-xl text-sm">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+          </svg>
+          <span>Terapkan</span>
+        </button>
+
+        <% if (hasFilters) { %>
+          <a href="/comics?page=1&limit=<%= safePagination.limit %>" class="btn-glass min-h-[42px] px-4 rounded-xl text-sm">
+            Reset Filter
+          </a>
+        <% } %>
+      </div>
+    </form>
+
+    <!-- Active Filter Chips -->
+    <% if (hasFilters) { %>
+      <div class="pt-3 border-t border-subtle flex flex-wrap items-center gap-2 text-xs">
+        <span class="text-muted font-medium">Filter aktif:</span>
+
+        <% if (activeKeyword) { %>
+          <a href="<%= buildFilterUrl({ search: '' }) %>" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-accent-soft text-accent font-medium hover:opacity-80 transition-opacity">
+            <span>"<%= activeKeyword %>"</span>
+            <span aria-hidden="true">&times;</span>
+          </a>
+        <% } %>
+
+        <% if (activeGenre) { %>
+          <a href="<%= buildFilterUrl({ genre: '' }) %>" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-subtle text-primary font-medium hover:opacity-80 transition-opacity">
+            <span><%= activeGenre %></span>
+            <span aria-hidden="true">&times;</span>
+          </a>
+        <% } %>
+
+        <% if (activeType) { %>
+          <a href="<%= buildFilterUrl({ type: '' }) %>" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-subtle text-primary font-medium uppercase hover:opacity-80 transition-opacity">
+            <span><%= activeType %></span>
+            <span aria-hidden="true">&times;</span>
+          </a>
+        <% } %>
+
+        <% if (activeStatus) { %>
+          <a href="<%= buildFilterUrl({ status: '' }) %>" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-subtle text-primary font-medium capitalize hover:opacity-80 transition-opacity">
+            <span><%= activeStatus %></span>
+            <span aria-hidden="true">&times;</span>
+          </a>
+        <% } %>
+
+        <% if (activeSort && activeSort !== 'latest') { %>
+          <a href="<%= buildFilterUrl({ sort: 'latest' }) %>" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-subtle text-primary font-medium hover:opacity-80 transition-opacity">
+            <span><%= sortLabels[activeSort] || activeSort %></span>
+            <span aria-hidden="true">&times;</span>
+          </a>
+        <% } %>
+      </div>
+    <% } %>
+  </div>
+
+  <!-- Comics Grid -->
+  <% if (safeComics.length === 0) { %>
+    <div class="surface-card rounded-3xl py-16 px-6 text-center">
+      <svg class="w-14 h-14 text-muted mx-auto mb-4 opacity-60" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24" aria-hidden="true">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+      </svg>
+      <h2 class="font-display text-xl font-bold text-primary mb-1">Tidak Ada Komik Ditemukan</h2>
+      <p class="text-secondary text-sm max-w-md mx-auto">
+        <% if (hasFilters) { %>
+          Coba ubah kata kunci pencarian atau reset filter untuk melihat semua koleksi.
+        <% } else { %>
+          Belum ada koleksi komik yang tersedia saat ini.
+        <% } %>
+      </p>
+      <% if (hasFilters) { %>
+        <a href="/comics?page=1&limit=<%= safePagination.limit %>" class="btn-primary mt-5 px-5 py-2.5 rounded-xl text-sm">
+          Reset Filter
+        </a>
+      <% } %>
+    </div>
+  <% } else { %>
+    <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-5">
+      <% safeComics.forEach(function (comic) { %>
+        <%
+          const cStatus = (comic.status || '').toLowerCase();
+          const statusDotClass = cStatus === 'completed' ? 'bg-emerald-500' : (cStatus === 'hiatus' ? 'bg-amber-500' : 'bg-sky-500');
+        %>
+        <a href="/comics/<%= comic.param %>" class="comic-card rounded-2xl overflow-hidden flex flex-col group">
+          <div class="relative aspect-[3/4] bg-subtle overflow-hidden">
+            <% if (comic.thumbnail) { %>
+              <img
+                src="<%= comic.thumbnail %>"
+                alt="<%= comic.title %>"
+                class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                loading="lazy"
+                referrerpolicy="no-referrer"
+                onerror="this.onerror=null; this.src='/images/no-cover.png';"
+              >
+            <% } else { %>
+              <div class="w-full h-full flex items-center justify-center text-muted">
+                <svg class="w-10 h-10" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909M3.75 21h16.5A1.5 1.5 0 0021.75 19.5V4.5A1.5 1.5 0 0020.25 3H3.75A1.5 1.5 0 002.25 4.5v15A1.5 1.5 0 003.75 21z" />
+                </svg>
+              </div>
+            <% } %>
+
+            <% if (comic.comic_type || comic.status) { %>
+              <div class="absolute top-2 left-2 right-2 flex items-center justify-between gap-1 pointer-events-none">
+                <% if (comic.comic_type) { %>
+                  <span class="glass-pill px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary">
+                    <%= comic.comic_type %>
+                  </span>
+                <% } else { %>
+                  <span></span>
+                <% } %>
+                <% if (cStatus === 'completed' || cStatus === 'hiatus') { %>
+                  <span class="glass-pill inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold capitalize text-primary">
+                    <span class="w-1.5 h-1.5 rounded-full <%= statusDotClass %>"></span>
+                    <%= comic.status %>
+                  </span>
+                <% } %>
+              </div>
+            <% } %>
+          </div>
+
+          <div class="p-3 flex flex-col flex-1 justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-semibold text-primary line-clamp-2 leading-snug group-hover:text-accent transition-colors"
+                  title="<%= comic.title %>">
+                <%= comic.title %>
+              </h3>
+              <% if (comic.latest_chapter) { %>
+                <p class="text-xs font-medium text-accent truncate mt-1 tabular-nums"><%= comic.latest_chapter %></p>
+              <% } %>
+            </div>
+
+            <% if (comic.genres && comic.genres.length > 0) { %>
+              <div class="flex flex-wrap gap-1">
+                <% comic.genres.slice(0, 2).forEach(function (genre) { %>
+                  <span class="text-[11px] px-2 py-0.5 rounded-md bg-subtle text-secondary truncate max-w-[100px]">
+                    <%= genre %>
+                  </span>
+                <% }); %>
+              </div>
+            <% } %>
+          </div>
+        </a>
+      <% }); %>
+    </div>
+
+    <!-- Glass Pill Pagination -->
+    <% if (safePagination.total > 1) { %>
+      <%
+        let startPage = Math.max(1, safePagination.current - 2);
+        let endPage = Math.min(safePagination.total, startPage + 4);
+        if (endPage - startPage < 4) {
+          startPage = Math.max(1, endPage - 4);
+        }
+      %>
+      <div class="pt-4 flex flex-col items-center gap-3">
+        <nav class="glass-surface rounded-2xl p-1.5 inline-flex items-center gap-1" aria-label="Navigasi halaman">
+          <% if (safePagination.hasPrev) { %>
+            <a href="<%= buildPageUrl(safePagination.current - 1) %>" aria-label="Halaman sebelumnya" class="w-10 h-10 rounded-xl flex items-center justify-center text-secondary hover:text-primary hover:bg-subtle transition-colors">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
+              </svg>
+            </a>
+          <% } else { %>
+            <span class="w-10 h-10 rounded-xl flex items-center justify-center text-muted opacity-40 cursor-not-allowed" aria-disabled="true">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
+              </svg>
+            </span>
+          <% } %>
+
+          <% if (startPage > 1) { %>
+            <a href="<%= buildPageUrl(1) %>" class="min-w-[40px] h-10 px-2.5 rounded-xl flex items-center justify-center text-sm text-secondary hover:text-primary hover:bg-subtle transition-colors tabular-nums">1</a>
+            <% if (startPage > 2) { %>
+              <span class="px-1.5 text-muted text-sm">&hellip;</span>
+            <% } %>
+          <% } %>
+
+          <% for (let i = startPage; i <= endPage; i++) { %>
+            <% if (i === safePagination.current) { %>
+              <span aria-current="page" class="min-w-[40px] h-10 px-2.5 rounded-xl flex items-center justify-center text-sm font-semibold btn-primary tabular-nums"><%= i %></span>
+            <% } else { %>
+              <a href="<%= buildPageUrl(i) %>" class="min-w-[40px] h-10 px-2.5 rounded-xl flex items-center justify-center text-sm text-secondary hover:text-primary hover:bg-subtle transition-colors tabular-nums"><%= i %></a>
+            <% } %>
+          <% } %>
+
+          <% if (endPage < safePagination.total) { %>
+            <% if (endPage < safePagination.total - 1) { %>
+              <span class="px-1.5 text-muted text-sm">&hellip;</span>
+            <% } %>
+            <a href="<%= buildPageUrl(safePagination.total) %>" class="min-w-[40px] h-10 px-2.5 rounded-xl flex items-center justify-center text-sm text-secondary hover:text-primary hover:bg-subtle transition-colors tabular-nums"><%= safePagination.total %></a>
+          <% } %>
+
+          <% if (safePagination.hasNext) { %>
+            <a href="<%= buildPageUrl(safePagination.current + 1) %>" aria-label="Halaman berikutnya" class="w-10 h-10 rounded-xl flex items-center justify-center text-secondary hover:text-primary hover:bg-subtle transition-colors">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
+              </svg>
+            </a>
+          <% } else { %>
+            <span class="w-10 h-10 rounded-xl flex items-center justify-center text-muted opacity-40 cursor-not-allowed" aria-disabled="true">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
+              </svg>
+            </span>
+          <% } %>
+        </nav>
+
+        <p class="text-xs text-muted tabular-nums">
+          Halaman <%= safePagination.current %> dari <%= safePagination.total %>
+          (<%= ((safePagination.current - 1) * safePagination.limit + 1).toLocaleString('id-ID') %>&ndash;<%= Math.min(safePagination.current * safePagination.limit, safePagination.totalItems).toLocaleString('id-ID') %> dari <%= safePagination.totalItems.toLocaleString('id-ID') %> komik)
+        </p>
+      </div>
+    <% } %>
+  <% } %>
 </section>
