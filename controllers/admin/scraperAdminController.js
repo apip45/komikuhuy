@@ -16,6 +16,7 @@ const logger = require('../../utils/smartLogger');
 const statsService = require('../../services/statsService');
 const scraperRunner = require('../../services/scraperRunnerService');
 const scraperScheduler = require('../../services/scraperSchedulerService');
+const scraperProxyService = require('../../services/scraperProxyService');
 
 const { resolveSource, SCRAPER_LOG_FILE } = scraperRunner;
 
@@ -299,6 +300,17 @@ const ScraperAdminController = {
         logger.error(`Error fetching DB stats: ${dbErr.message}`);
       }
 
+      const branchLimits = scraperProxyService.getBranchLimits();
+      let proxyConfig = null;
+      try {
+        proxyConfig = await scraperProxyService.getConfig();
+      } catch (proxyErr) {
+        logger.warn('Failed to load scraper proxy config for admin page', {
+          category: 'scraper',
+          err: proxyErr
+        });
+      }
+
       res.render('pages/admin/scraper', {
         layout: 'layouts/admin',
         title: 'Scraper Control - Admin',
@@ -306,6 +318,8 @@ const ScraperAdminController = {
         user: req.session,
         status,
         scheduleStatus,
+        proxyConfig,
+        branchLimits,
         dbStats,
         query: req.query
       });
@@ -452,6 +466,110 @@ const ScraperAdminController = {
   },
 
   /**
+   * Get proxy pool configuration (credentials masked)
+   * GET /api/admin/scraper/proxies
+   */
+  async getProxies(req, res) {
+    try {
+      const config = await scraperProxyService.getConfig();
+      return res.json({
+        success: true,
+        data: config
+      });
+    } catch (error) {
+      logger.error(`Get proxy config error: ${error.message}`);
+      return res.status(500).json({
+        success: false,
+        error: error.message
+      });
+    }
+  },
+
+  /**
+   * Update proxy pool configuration & proxy list
+   * PUT /api/admin/scraper/proxies
+   */
+  async updateProxies(req, res) {
+    try {
+      const { config, invalidLines } = await scraperProxyService.updateConfig(req.body || {}, {
+        adminId: req.session?.userId || null,
+        ip: req.ip || null
+      });
+      return res.json({
+        success: true,
+        message: invalidLines.length > 0
+          ? `Pengaturan proxy disimpan (${invalidLines.length} baris tidak valid dilewati).`
+          : 'Pengaturan proxy berhasil disimpan.',
+        data: config,
+        invalidLines
+      });
+    } catch (error) {
+      logger.warn(`Update proxy config validation/error: ${error.message}`);
+      return res.status(400).json({
+        success: false,
+        error: error.message
+      });
+    }
+  },
+
+  /**
+   * Sync proxy list from Webshare Free Download URL
+   * POST /api/admin/scraper/proxies/sync-webshare
+   */
+  async syncWebshareProxies(req, res) {
+    try {
+      const result = await scraperProxyService.syncFromWebshare({
+        downloadUrl: req.body?.downloadUrl || req.body?.webshareDownloadUrl || '',
+        defaultProtocol: req.body?.defaultProtocol || null,
+        replaceProxies: req.body?.replaceProxies !== undefined ? req.body.replaceProxies : true,
+        adminId: req.session?.userId || null,
+        ip: req.ip || null
+      });
+      return res.json({
+        success: true,
+        message: `Berhasil menyinkronkan ${result.syncedCount} proxy dari Webshare.`,
+        data: result.config,
+        syncedCount: result.syncedCount,
+        invalidLines: result.invalidLines
+      });
+    } catch (error) {
+      logger.warn(`Sync Webshare proxy error: ${error.message}`);
+      return res.status(400).json({
+        success: false,
+        error: error.message
+      });
+    }
+  },
+
+  /**
+   * Test connectivity & latency for all saved proxies
+   * POST /api/admin/scraper/proxies/test
+   */
+  async testProxies(req, res) {
+    try {
+      const source = resolveSource(req.body?.source || 'shinigami');
+      const result = await scraperProxyService.testAllProxies({
+        source,
+        timeoutMs: Math.min(20000, Math.max(2000, parseInt(req.body?.timeoutMs, 10) || 10000)),
+        adminId: req.session?.userId || null,
+        ip: req.ip || null
+      });
+      return res.json({
+        success: true,
+        message: `Selesai menguji ${result.results.length} proxy (${result.config.summary.healthyCount} OK, ${result.config.summary.blockedCount} blocked, ${result.config.summary.deadCount} dead).`,
+        data: result.config,
+        results: result.results
+      });
+    } catch (error) {
+      logger.error(`Test proxies error: ${error.message}`);
+      return res.status(500).json({
+        success: false,
+        error: error.message
+      });
+    }
+  },
+
+  /**
    * Get full scraper progress
    * GET /admin/scraper/progress
    */
@@ -574,21 +692,62 @@ const ScraperAdminController = {
         return handleBusyResponse(req, res);
       }
 
+      const { defaultBranches } = scraperProxyService.getBranchLimits();
+      const rawBranches = (req.body.branches !== undefined && String(req.body.branches).trim() !== '')
+        ? req.body.branches
+        : defaultBranches;
+
+      let branches;
+      try {
+        branches = scraperProxyService.validateBranchCount(rawBranches);
+      } catch (branchErr) {
+        logger.warn(`Invalid full scraper branch count: ${branchErr.message}`);
+        if (wantsJson(req)) {
+          return res.status(400).json({ success: false, error: branchErr.message });
+        }
+        return res.redirect('/admin/scraper?error=' + encodeURIComponent(branchErr.message));
+      }
+
+      const proxyModeOverride = req.body.proxyMode ? String(req.body.proxyMode).trim().toLowerCase() : null;
+      let runtimeProxy;
+      try {
+        runtimeProxy = await scraperProxyService.prepareRuntimeProxyFile({
+          branches,
+          proxyModeOverride
+        });
+      } catch (proxyErr) {
+        logger.warn(`Invalid proxy config for full scraper: ${proxyErr.message}`);
+        if (wantsJson(req)) {
+          return res.status(400).json({ success: false, error: proxyErr.message });
+        }
+        return res.redirect('/admin/scraper?error=' + encodeURIComponent(proxyErr.message));
+      }
+
       const options = {
         source: resolveSource(req.body.source),
+        branches,
         startPage: parseInt(req.body.startPage, 10) || 0,
         endPage: parseInt(req.body.endPage, 10) || 0,
         skipChapters: req.body.skipChapters === 'true' || req.body.skipChapters === true,
         skipImages: req.body.skipImages === 'true' || req.body.skipImages === true,
         resume: req.body.resume !== 'false',
-        reset: req.body.reset === 'true' || req.body.reset === true
+        reset: req.body.reset === 'true' || req.body.reset === true,
+        retryFailed: req.body.retryFailed === 'true' || req.body.retryFailed === true,
+        proxyMode: runtimeProxy.mode,
+        proxyCount: runtimeProxy.proxyCount
       };
 
-      const args = ['--source', options.source];
-      if (options.reset) {
+      const args = ['--source', options.source, '--branches', String(options.branches)];
+      if (options.retryFailed) {
+        args.push('--retry-failed');
+        if (req.body.resume === 'true' || req.body.resume === true) {
+          args.push('--resume');
+        }
+      } else if (options.reset) {
         args.push('--reset');
       } else if (options.startPage > 0) {
         args.push('--start-page', options.startPage.toString());
+        if (options.resume) args.push('--resume');
       } else {
         args.push('--resume');
       }
@@ -596,13 +755,20 @@ const ScraperAdminController = {
       if (options.skipChapters) args.push('--skip-chapters');
       if (options.skipImages) args.push('--skip-images');
 
+      if (runtimeProxy.enabled && runtimeProxy.filePath) {
+        args.push('--proxy-mode', runtimeProxy.mode, '--proxy-file', runtimeProxy.filePath);
+      } else {
+        args.push('--proxy-mode', 'off');
+      }
+
       scraperRunner.startSingleProcess({
         type: 'full',
         script: 'scrap-all.js',
         args,
         options,
         triggeredBy: adminId,
-        trigger: 'manual'
+        trigger: 'manual',
+        cleanupFiles: runtimeProxy.filePath ? [runtimeProxy.filePath] : []
       }).catch((err) => {
         logger.error('Full scraper background error', { category: 'scraper', err });
       });
@@ -611,14 +777,19 @@ const ScraperAdminController = {
         adminId: String(adminId),
         scraperType: 'full',
         source: options.source,
-        options,
+        branches: options.branches,
+        retryFailed: options.retryFailed,
+        proxyMode: options.proxyMode,
+        proxyCount: options.proxyCount,
+        startPage: options.startPage,
+        endPage: options.endPage,
         ip: req.ip || null
       });
 
-      if (req.xhr) {
+      if (wantsJson(req)) {
         return res.json({
           success: true,
-          message: 'Full scraper started',
+          message: `Full scraper started (${options.branches} cabang, proxy: ${options.proxyMode})`,
           data: { status: 'running', startTime: new Date(), options }
         });
       }
@@ -626,7 +797,7 @@ const ScraperAdminController = {
       res.redirect('/admin/scraper?success=full_started');
     } catch (error) {
       logger.error(`Run full scraper error: ${error.message}`);
-      if (req.xhr) {
+      if (wantsJson(req)) {
         return res.status(500).json({ success: false, error: error.message });
       }
       res.redirect('/admin/scraper?error=start_failed');

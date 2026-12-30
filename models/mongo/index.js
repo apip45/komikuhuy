@@ -21,11 +21,13 @@ const Bookmark = require('./Bookmark');
 const ReadingHistory = require('./ReadingHistory');
 const ReadChapter = require('./ReadChapter');
 const ScraperSchedule = require('./ScraperSchedule');
+const ScraperProxyConfig = require('./ScraperProxyConfig');
 
 module.exports = {
   User,
   Bookmark,
   ReadingHistory,
   ReadChapter,
-  ScraperSchedule
+  ScraperSchedule,
+  ScraperProxyConfig
 };
