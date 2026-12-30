@@ -729,4 +729,64 @@ npm run shinigami:single -- <uuid-atau-judul>
 
 ---
 
+## 🌿 Multi-Branch Full Scraper, Anti-Skip & Proxy Webshare Free
+
+`scrap-all.js` kini mendukung eksekusi paralel ringan dalam 1 proses Node.js menggunakan **Dynamic Page Queue (`queue`)** (hemat RAM untuk VPS 1GB), proteksi **4-lapis anti-skip**, dan pool proxy **Webshare Free** opsional.
+
+### Batas Cabang & Pool DB (`.env`)
+```env
+SCRAPER_MAX_BRANCHES=5        # Batas keras maksimal cabang (divalidasi di UI, API, dan CLI)
+SCRAPER_DEFAULT_BRANCHES=2    # Nilai default jumlah cabang saat Full Scraper dijalankan
+SCRAPER_DB_POOL_LIMIT=8       # Batas maksimal koneksi MySQL pool scraper (clamp 1..10)
+```
+
+### Opsi CLI Baru (`scrap-all.js`)
+| Opsi | Deskripsi |
+|------|-----------|
+| `--branches <n>` | Jumlah worker cabang paralel `1..SCRAPER_MAX_BRANCHES` (default `2`) |
+| `--proxy-mode <mode>` | `off` (default), `per_branch`, `shared_group`, `single_shared`, `rotate` |
+| `--branches-per-proxy <n>` | Jumlah cabang berbagi 1 proxy pada mode `shared_group` (default `2`) |
+| `--proxy-file <path>` | File JSON konfigurasi runtime atau daftar teks proxy format Webshare |
+| `--proxy <url>` | Tambah proxy via CLI (repeatable; gunakan `--proxy-file` untuk proxy ber-password) |
+| `--default-protocol <proto>` | Protokol default untuk format Webshare `ip:port:user:pass` (`http` / `socks5`, default `http`) |
+| `--max-proxy-failures <n>` | Batas gagal beruntun sebelum cooldown & hot-swap (default `3`) |
+| `--proxy-cooldown <min>` | Lama cooldown proxy yang terblokir/429 dalam menit (default `10`) |
+| `--retry-failed` | Ulangi hanya `partialPages`, `failedPages`, `failedComics`, dan `failedChapters` |
+
+```bash
+# Contoh: 2 cabang tanpa proxy (Direct)
+node scraper/scrap-all.js --source shinigami --branches 2 --resume
+
+# Contoh: 3 cabang dengan daftar proxy Webshare
+node scraper/scrap-all.js --source shinigami --branches 3 --proxy-mode per_branch --proxy-file webshare.txt --resume
+
+# Contoh: Lanjutkan setelah halt dengan mode Direct (tanpa proxy)
+node scraper/scrap-all.js --source shinigami --branches 2 --proxy-mode off --resume
+
+# Contoh: Ulangi hanya item gagal dari run sebelumnya
+node scraper/scrap-all.js --source shinigami --retry-failed
+```
+
+### 4-Lapis Sistem Anti-Skip & Format Progress v2
+1. **Page Lease & Partial-Page Checkpoint (`partialPages`)**: mencatat daftar komik yang benar-benar tuntas pada setiap halaman; bila berhenti di tengah halaman, resume langsung melanjutkan sisa komik tanpa mengulang yang sudah tuntas.
+2. **Anti-Premature EOF**: hanya berhenti bila `meta.hasNext === false` atau ditemukan **2 halaman kosong berurutan**.
+3. **Backfill Chapter Tanpa Gambar**: selalu memeriksa `ChapterService.getChaptersWithoutImagesByComicId()` sehingga chapter yang terputus di tengah komik tetap dilengkapi gambarnya saat resume.
+4. **Dedupe & Dead-Letter Retry**: `activeComicLocks` mencegah proses ganda lintas cabang, sedangkan item yang tetap gagal dicatat di `failedPages` / `failedComics` / `failedChapters` (`status: completed_with_warnings`).
+
+Progress v2 disimpan secara atomik (`.tmp` → `renameSync`) dan otomatis memigrasikan progress v1 lama.
+
+### Graceful Halt Saat Proxy Habis / Terblokir (`exitCode = 2`)
+Jika seluruh proxy di pool terblokir (`403`/`429`/`52x`) atau tidak dapat diakses, scraper **berhenti aman** (tanpa diam-diam memakai IP server), menyimpan status `paused_proxy_exhausted` beserta posisi halaman & komik terakhir, lalu keluar dengan exit code **`2`**. Setelah mengganti proxy baru atau mematikan proxy (`OFF` / Direct), jalankan **Resume** untuk melanjutkan dari titik terakhir.
+
+### Panduan Cepat Proxy Webshare Free di `/admin/scraper`
+1. Daftar gratis di https://www.webshare.io/ (gratis **10 proxy permanen**, kuota **1 GB/bulan**, tanpa kartu kredit).
+2. Buka menu **Proxy → Proxy List → Download**.
+3. Pilih salah satu cara memasukkan ke panel **Pengaturan Proxy Scraper** di `/admin/scraper`:
+   - **Copy-Paste Langsung**: salin baris berformat `IP:Port:Username:Password` ke kolom **Daftar Proxy**.
+   - **Sync Otomatis**: salin **Proxy List Download URL** ke kolom **Webshare Download URL**, lalu klik **Sync dari Webshare**.
+4. Klik **Simpan Pengaturan Proxy**, lalu klik **Test Semua Proxy**.
+5. Aktifkan toggle **Aktifkan Proxy** dan pilih mode pembagian cabang (`per_branch`, `shared_group`, `single_shared`, atau `rotate`).
+
+---
+
 *Scraper ini dibuat untuk keperluan pembelajaran dan pengembangan. Gunakan secara bertanggung jawab.*
