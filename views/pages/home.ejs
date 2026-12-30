@@ -10,7 +10,7 @@
   const homeContinue = (typeof continueReading !== 'undefined' && Array.isArray(continueReading)) ? continueReading : [];
   const homeStats = (typeof stats !== 'undefined' && stats) ? stats : { totalComics: 0, totalChapters: 0, totalUsers: 0 };
   const heroPrimary = homeFeatured[0] || null;
-  const heroSecondary = homeFeatured.slice(1, 3);
+  const heroSecondary = homeFeatured.slice(1, 4);
   const heroBackdrop = heroPrimary && heroPrimary.thumbnail ? heroPrimary.thumbnail : null;
 %>
 
@@ -31,9 +31,9 @@
     aria-hidden="true"
   ></div>
 
-  <div class="relative z-10 p-6 sm:p-8 lg:p-10 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+  <div class="relative z-10 p-5 sm:p-8 lg:p-10 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
     <!-- Left Column: Copy, Search, Actions, Stats -->
-    <div class="<%= heroPrimary ? 'lg:col-span-7' : 'lg:col-span-12 max-w-3xl' %> space-y-6">
+    <div class="<%= heroPrimary ? 'lg:col-span-6' : 'lg:col-span-12 max-w-3xl' %> space-y-6">
       <div class="space-y-3">
         <h1 class="font-display text-3xl sm:text-4xl lg:text-[2.85rem] font-extrabold text-primary leading-[1.12] tracking-tight">
           Baca Manga, Manhwa &amp; Manhua Tanpa Distraksi
@@ -43,41 +43,41 @@
         </p>
       </div>
 
-      <!-- Quick Search Form -->
+      <!-- Quick Search Form (Single Row on All Screen Sizes) -->
       <form action="/comics" method="GET" role="search" class="max-w-lg">
-        <div class="flex flex-col sm:flex-row gap-2.5">
-          <div class="relative flex-1">
+        <div class="flex items-center gap-2">
+          <div class="relative flex-1 min-w-0">
             <input
               type="text"
               name="search"
-              placeholder="Cari judul komik favoritmu..."
+              placeholder="Cari judul komik..."
               aria-label="Cari judul komik"
-              class="input-glass w-full min-h-[46px] pl-10 pr-4 py-2.5 rounded-xl text-sm"
+              class="input-glass w-full min-h-[46px] pl-10 pr-3 py-2.5 rounded-xl text-sm"
             >
             <svg class="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
               <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
             </svg>
           </div>
-          <button type="submit" class="btn-primary min-h-[46px] px-6 rounded-xl text-sm whitespace-nowrap">
+          <button type="submit" class="btn-primary min-h-[46px] px-4 sm:px-6 rounded-xl text-sm whitespace-nowrap flex-shrink-0">
             Cari
           </button>
         </div>
       </form>
 
-      <!-- Action Row -->
-      <div class="flex flex-wrap gap-3">
-        <a href="/comics" class="btn-primary min-h-[44px] px-5 rounded-xl text-sm">
+      <!-- Action Row (Balanced 50/50 on Mobile) -->
+      <div class="grid grid-cols-2 sm:inline-flex gap-2.5 sm:gap-3 w-full sm:w-auto max-w-lg">
+        <a href="/comics" class="btn-primary min-h-[44px] px-3 sm:px-5 rounded-xl text-xs sm:text-sm whitespace-nowrap justify-center">
           <span>Jelajahi Katalog</span>
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+          <svg class="w-4 h-4 hidden min-[380px]:inline-block flex-shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
             <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
           </svg>
         </a>
         <% if (homeUser) { %>
-          <a href="/my/bookmarks" class="btn-glass min-h-[44px] px-5 rounded-xl text-sm">
+          <a href="/my/bookmarks" class="btn-glass min-h-[44px] px-3 sm:px-5 rounded-xl text-xs sm:text-sm whitespace-nowrap justify-center">
             Bookmark Saya
           </a>
         <% } else { %>
-          <a href="/register" class="btn-glass min-h-[44px] px-5 rounded-xl text-sm">
+          <a href="/register" class="btn-glass min-h-[44px] px-3 sm:px-5 rounded-xl text-xs sm:text-sm whitespace-nowrap justify-center">
             Daftar Gratis
           </a>
         <% } %>
@@ -112,71 +112,88 @@
       </div>
     </div>
 
-    <!-- Right Column: Featured 3-Cover Showcase -->
+    <!-- Right Column: Featured Spotlight Showcase (Collision-Free) -->
     <% if (heroPrimary) { %>
-      <div class="lg:col-span-5">
-        <div class="grid <%= heroSecondary.length > 0 ? 'grid-cols-12' : 'grid-cols-1 max-w-xs mx-auto' %> gap-3 items-stretch">
-          <!-- Primary Spotlight Cover -->
+      <div class="lg:col-span-6 min-w-0">
+        <div class="grid <%= heroSecondary.length > 0 ? 'grid-cols-1 sm:grid-cols-12' : 'grid-cols-1 max-w-xs mx-auto' %> gap-4 items-start">
+          <!-- Primary Spotlight Card -->
           <a
             href="/comics/<%= heroPrimary.param %>"
-            class="<%= heroSecondary.length > 0 ? 'col-span-8' : 'col-span-12' %> group relative block rounded-2xl overflow-hidden aspect-[3/4] border border-subtle bg-subtle shadow-lg"
+            class="<%= heroSecondary.length > 0 ? 'sm:col-span-6' : 'w-full' %> comic-card rounded-2xl overflow-hidden flex flex-col w-full group min-w-0"
           >
-            <% if (heroPrimary.thumbnail) { %>
-              <img
-                src="<%= heroPrimary.thumbnail %>"
-                alt="<%= heroPrimary.title %>"
-                class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                referrerpolicy="no-referrer"
-                onerror="this.onerror=null; this.src='/images/no-cover.png';"
-              >
-            <% } else { %>
-              <div class="w-full h-full flex items-center justify-center text-muted">
-                <svg class="w-12 h-12" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24" aria-hidden="true">
-                  <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909M3.75 21h16.5A1.5 1.5 0 0021.75 19.5V4.5A1.5 1.5 0 0020.25 3H3.75A1.5 1.5 0 002.25 4.5v15A1.5 1.5 0 003.75 21z" />
-                </svg>
-              </div>
-            <% } %>
+            <div class="relative w-full aspect-[3/4] bg-subtle overflow-hidden">
+              <% if (heroPrimary.thumbnail) { %>
+                <img
+                  src="<%= heroPrimary.thumbnail %>"
+                  alt="<%= heroPrimary.title %>"
+                  class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                  referrerpolicy="no-referrer"
+                  onerror="this.onerror=null; this.src='/images/no-cover.png';"
+                >
+              <% } else { %>
+                <div class="w-full h-full flex items-center justify-center text-muted">
+                  <svg class="w-12 h-12" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909M3.75 21h16.5A1.5 1.5 0 0021.75 19.5V4.5A1.5 1.5 0 0020.25 3H3.75A1.5 1.5 0 002.25 4.5v15A1.5 1.5 0 003.75 21z" />
+                  </svg>
+                </div>
+              <% } %>
 
-            <div class="glass-surface-strong absolute bottom-2.5 left-2.5 right-2.5 rounded-xl p-3">
-              <p class="text-[11px] font-semibold text-accent mb-0.5">Pilihan Utama</p>
-              <h2 class="font-display text-sm sm:text-base font-bold text-primary line-clamp-1">
+              <span class="glass-pill absolute top-2.5 left-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold text-primary">
+                <span class="w-1.5 h-1.5 rounded-full bg-[var(--accent)]"></span>
+                Pilihan Utama
+              </span>
+            </div>
+
+            <div class="p-3.5 bg-surface border-t border-subtle">
+              <h2 class="font-display text-sm sm:text-base font-bold text-primary line-clamp-2 leading-snug group-hover:text-accent transition-colors"
+                  title="<%= heroPrimary.title %>">
                 <%= heroPrimary.title %>
               </h2>
               <% if (heroPrimary.latest_chapter) { %>
-                <p class="text-xs text-secondary truncate mt-0.5"><%= heroPrimary.latest_chapter %></p>
+                <p class="text-xs font-medium text-accent truncate mt-1 tabular-nums"><%= heroPrimary.latest_chapter %></p>
               <% } %>
             </div>
           </a>
 
-          <!-- Secondary Stacked Covers -->
+          <!-- Secondary Picks Column -->
           <% if (heroSecondary.length > 0) { %>
-            <div class="col-span-4 grid grid-rows-<%= heroSecondary.length %> gap-3">
+            <div class="sm:col-span-6 flex flex-col gap-3 min-w-0">
+              <p class="text-xs font-semibold uppercase tracking-wider text-muted px-1">Populer Lainnya</p>
               <% heroSecondary.forEach(function (comic) { %>
                 <a
                   href="/comics/<%= comic.param %>"
-                  class="group relative block rounded-2xl overflow-hidden border border-subtle bg-subtle min-h-[110px]"
+                  class="glass-surface rounded-2xl p-2.5 flex items-center gap-3 hover:border-[var(--accent)] transition-colors group min-w-0"
                   title="<%= comic.title %>"
                 >
-                  <% if (comic.thumbnail) { %>
-                    <img
-                      src="<%= comic.thumbnail %>"
-                      alt="<%= comic.title %>"
-                      class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                      loading="lazy"
-                      referrerpolicy="no-referrer"
-                      onerror="this.onerror=null; this.src='/images/no-cover.png';"
-                    >
-                  <% } else { %>
-                    <div class="w-full h-full flex items-center justify-center text-muted">
-                      <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24" aria-hidden="true">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253" />
-                      </svg>
-                    </div>
-                  <% } %>
-                  <div class="absolute inset-x-0 bottom-0 p-2 bg-gradient-to-t from-black/80 via-black/40 to-transparent">
-                    <p class="text-[11px] font-semibold text-white line-clamp-2 leading-tight">
+                  <div class="w-14 sm:w-16 aspect-[3/4] rounded-xl overflow-hidden bg-subtle flex-shrink-0">
+                    <% if (comic.thumbnail) { %>
+                      <img
+                        src="<%= comic.thumbnail %>"
+                        alt="<%= comic.title %>"
+                        class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                        loading="lazy"
+                        referrerpolicy="no-referrer"
+                        onerror="this.onerror=null; this.src='/images/no-cover.png';"
+                      >
+                    <% } else { %>
+                      <div class="w-full h-full flex items-center justify-center text-muted">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24" aria-hidden="true">
+                          <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253" />
+                        </svg>
+                      </div>
+                    <% } %>
+                  </div>
+
+                  <div class="flex-1 min-w-0">
+                    <h3 class="font-display text-sm font-semibold text-primary line-clamp-2 leading-snug group-hover:text-accent transition-colors">
                       <%= comic.title %>
-                    </p>
+                    </h3>
+                    <% if (comic.latest_chapter) { %>
+                      <p class="text-xs text-accent font-medium truncate mt-1 tabular-nums"><%= comic.latest_chapter %></p>
+                    <% } %>
+                    <% if (comic.comic_type) { %>
+                      <p class="text-[10px] font-semibold uppercase tracking-wide text-muted mt-0.5"><%= comic.comic_type %></p>
+                    <% } %>
                   </div>
                 </a>
               <% }); %>

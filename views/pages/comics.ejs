@@ -15,6 +15,12 @@
   const activeStatus = safeSearch.status || '';
   const activeSort = safeSearch.sort || 'latest';
   const hasFilters = Boolean(activeKeyword || activeGenre || activeType || activeStatus || (activeSort && activeSort !== 'latest'));
+  const advancedFilterCount = [
+    Boolean(activeGenre),
+    Boolean(activeType),
+    Boolean(activeStatus),
+    Boolean(activeSort && activeSort !== 'latest')
+  ].filter(Boolean).length;
 
   const buildFilterUrl = (overrides) => {
     const next = Object.assign({
@@ -79,99 +85,124 @@
     </div>
   </div>
 
-  <!-- Liquid Glass Filter Bar -->
-  <div class="glass-surface rounded-2xl p-4 sm:p-5 space-y-4">
-    <form action="/comics" method="GET" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
+  <!-- Liquid Glass Filter Bar (Compact & Collapsible on Mobile/Tablet) -->
+  <div class="glass-surface rounded-2xl p-3.5 sm:p-4 lg:p-5 space-y-3">
+    <form action="/comics" method="GET" class="space-y-3">
       <input type="hidden" name="limit" value="<%= safePagination.limit %>">
 
-      <!-- Search -->
-      <div class="sm:col-span-2 lg:col-span-4 relative">
-        <input
-          type="text"
-          name="search"
-          placeholder="Cari komik berdasarkan judul..."
-          aria-label="Cari komik berdasarkan judul"
-          value="<%= activeKeyword %>"
-          class="input-glass w-full min-h-[44px] pl-10 pr-4 py-2.5 rounded-xl text-sm"
-        >
-        <svg class="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
-        </svg>
-      </div>
-
-      <!-- Genre -->
-      <div class="lg:col-span-2">
-        <select
-          name="genre"
-          aria-label="Filter genre"
-          class="input-field w-full min-h-[44px] px-3 py-2.5 rounded-xl text-sm cursor-pointer"
-          onchange="this.form.submit()"
-        >
-          <option value="">Semua Genre</option>
-          <% safeGenres.forEach(function (genre) { %>
-            <option value="<%= genre %>" <%= activeGenre === genre ? 'selected' : '' %>><%= genre %></option>
-          <% }); %>
-        </select>
-      </div>
-
-      <!-- Type -->
-      <div class="lg:col-span-2">
-        <select
-          name="type"
-          aria-label="Filter tipe"
-          class="input-field w-full min-h-[44px] px-3 py-2.5 rounded-xl text-sm cursor-pointer"
-          onchange="this.form.submit()"
-        >
-          <option value="">Semua Tipe</option>
-          <option value="manga" <%= activeType === 'manga' ? 'selected' : '' %>>Manga</option>
-          <option value="manhwa" <%= activeType === 'manhwa' ? 'selected' : '' %>>Manhwa</option>
-          <option value="manhua" <%= activeType === 'manhua' ? 'selected' : '' %>>Manhua</option>
-        </select>
-      </div>
-
-      <!-- Status -->
-      <div class="lg:col-span-2">
-        <select
-          name="status"
-          aria-label="Filter status"
-          class="input-field w-full min-h-[44px] px-3 py-2.5 rounded-xl text-sm cursor-pointer"
-          onchange="this.form.submit()"
-        >
-          <option value="">Semua Status</option>
-          <option value="ongoing" <%= activeStatus === 'ongoing' ? 'selected' : '' %>>Ongoing</option>
-          <option value="completed" <%= activeStatus === 'completed' ? 'selected' : '' %>>Completed</option>
-          <option value="hiatus" <%= activeStatus === 'hiatus' ? 'selected' : '' %>>Hiatus</option>
-        </select>
-      </div>
-
-      <!-- Sort -->
-      <div class="lg:col-span-2">
-        <select
-          name="sort"
-          aria-label="Urutkan komik"
-          class="input-field w-full min-h-[44px] px-3 py-2.5 rounded-xl text-sm cursor-pointer"
-          onchange="this.form.submit()"
-        >
-          <option value="latest" <%= activeSort === 'latest' ? 'selected' : '' %>>Update Terbaru</option>
-          <option value="newest" <%= activeSort === 'newest' ? 'selected' : '' %>>Baru Ditambahkan</option>
-          <option value="title_asc" <%= activeSort === 'title_asc' ? 'selected' : '' %>>Judul A-Z</option>
-          <option value="title_desc" <%= activeSort === 'title_desc' ? 'selected' : '' %>>Judul Z-A</option>
-        </select>
-      </div>
-
-      <!-- Form Actions -->
-      <div class="sm:col-span-2 lg:col-span-12 flex flex-wrap items-center gap-2.5 pt-1">
-        <button type="submit" class="btn-primary min-h-[42px] px-5 rounded-xl text-sm">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+      <!-- Always-visible Search Row -->
+      <div class="flex items-center gap-2">
+        <div class="relative flex-1 min-w-0">
+          <input
+            type="text"
+            name="search"
+            placeholder="Cari judul komik..."
+            aria-label="Cari komik berdasarkan judul"
+            value="<%= activeKeyword %>"
+            class="input-glass w-full min-h-[44px] pl-10 pr-3 py-2.5 rounded-xl text-sm"
+          >
+          <svg class="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
             <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
           </svg>
-          <span>Terapkan</span>
+        </div>
+
+        <button type="submit" class="btn-primary min-h-[44px] px-4 sm:px-5 rounded-xl text-sm flex-shrink-0">
+          <svg class="w-4 h-4 sm:hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+          </svg>
+          <span class="hidden sm:inline">Cari</span>
         </button>
 
+        <button
+          type="button"
+          id="catalog-filter-toggle"
+          aria-expanded="false"
+          aria-controls="catalog-advanced-filters"
+          aria-label="Tampilkan atau sembunyikan filter"
+          class="lg:hidden btn-glass min-h-[44px] px-3 sm:px-4 rounded-xl text-sm flex-shrink-0"
+        >
+          <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 6h9.75M10.5 6a1.5 1.5 0 11-3 0m3 0a1.5 1.5 0 10-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-9.75 0h9.75" />
+          </svg>
+          <span class="hidden sm:inline">Filter</span>
+          <% if (advancedFilterCount > 0) { %>
+            <span class="min-w-[18px] h-[18px] px-1 rounded-full bg-[var(--accent)] text-white text-[10px] font-bold inline-flex items-center justify-center tabular-nums">
+              <%= advancedFilterCount %>
+            </span>
+          <% } %>
+          <svg id="catalog-filter-chevron" class="w-3.5 h-3.5 text-muted transition-transform duration-200 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Collapsible Advanced Filters (2x2 compact on mobile, inline row on desktop) -->
+      <div
+        id="catalog-advanced-filters"
+        class="hidden lg:grid grid-cols-2 lg:grid-cols-12 gap-2.5 sm:gap-3 pt-3 border-t border-subtle lg:border-t-0 lg:pt-0 items-center"
+      >
+        <div class="<%= hasFilters ? 'lg:col-span-3' : 'lg:col-span-3' %>">
+          <select
+            name="genre"
+            aria-label="Filter genre"
+            class="input-field w-full min-h-[42px] px-3 py-2 rounded-xl text-xs sm:text-sm cursor-pointer"
+            onchange="this.form.submit()"
+          >
+            <option value="">Semua Genre</option>
+            <% safeGenres.forEach(function (genre) { %>
+              <option value="<%= genre %>" <%= activeGenre === genre ? 'selected' : '' %>><%= genre %></option>
+            <% }); %>
+          </select>
+        </div>
+
+        <div class="<%= hasFilters ? 'lg:col-span-2' : 'lg:col-span-3' %>">
+          <select
+            name="type"
+            aria-label="Filter tipe"
+            class="input-field w-full min-h-[42px] px-3 py-2 rounded-xl text-xs sm:text-sm cursor-pointer"
+            onchange="this.form.submit()"
+          >
+            <option value="">Semua Tipe</option>
+            <option value="manga" <%= activeType === 'manga' ? 'selected' : '' %>>Manga</option>
+            <option value="manhwa" <%= activeType === 'manhwa' ? 'selected' : '' %>>Manhwa</option>
+            <option value="manhua" <%= activeType === 'manhua' ? 'selected' : '' %>>Manhua</option>
+          </select>
+        </div>
+
+        <div class="<%= hasFilters ? 'lg:col-span-2' : 'lg:col-span-3' %>">
+          <select
+            name="status"
+            aria-label="Filter status"
+            class="input-field w-full min-h-[42px] px-3 py-2 rounded-xl text-xs sm:text-sm cursor-pointer"
+            onchange="this.form.submit()"
+          >
+            <option value="">Semua Status</option>
+            <option value="ongoing" <%= activeStatus === 'ongoing' ? 'selected' : '' %>>Ongoing</option>
+            <option value="completed" <%= activeStatus === 'completed' ? 'selected' : '' %>>Completed</option>
+            <option value="hiatus" <%= activeStatus === 'hiatus' ? 'selected' : '' %>>Hiatus</option>
+          </select>
+        </div>
+
+        <div class="<%= hasFilters ? 'lg:col-span-3' : 'lg:col-span-3' %>">
+          <select
+            name="sort"
+            aria-label="Urutkan komik"
+            class="input-field w-full min-h-[42px] px-3 py-2 rounded-xl text-xs sm:text-sm cursor-pointer"
+            onchange="this.form.submit()"
+          >
+            <option value="latest" <%= activeSort === 'latest' ? 'selected' : '' %>>Update Terbaru</option>
+            <option value="newest" <%= activeSort === 'newest' ? 'selected' : '' %>>Baru Ditambahkan</option>
+            <option value="title_asc" <%= activeSort === 'title_asc' ? 'selected' : '' %>>Judul A-Z</option>
+            <option value="title_desc" <%= activeSort === 'title_desc' ? 'selected' : '' %>>Judul Z-A</option>
+          </select>
+        </div>
+
         <% if (hasFilters) { %>
-          <a href="/comics?page=1&limit=<%= safePagination.limit %>" class="btn-glass min-h-[42px] px-4 rounded-xl text-sm">
-            Reset Filter
-          </a>
+          <div class="col-span-2 lg:col-span-2">
+            <a href="/comics?page=1&limit=<%= safePagination.limit %>" class="btn-glass w-full min-h-[42px] px-3 rounded-xl text-xs sm:text-sm whitespace-nowrap">
+              Reset Filter
+            </a>
+          </div>
         <% } %>
       </div>
     </form>
@@ -379,3 +410,22 @@
     <% } %>
   <% } %>
 </section>
+
+<script>
+(function () {
+  var toggleBtn = document.getElementById('catalog-filter-toggle');
+  var panel = document.getElementById('catalog-advanced-filters');
+  var chevron = document.getElementById('catalog-filter-chevron');
+  if (!toggleBtn || !panel) return;
+
+  toggleBtn.addEventListener('click', function () {
+    var isHidden = panel.classList.contains('hidden');
+    panel.classList.toggle('hidden', !isHidden);
+    panel.classList.toggle('grid', isHidden);
+    toggleBtn.setAttribute('aria-expanded', isHidden ? 'true' : 'false');
+    if (chevron) {
+      chevron.style.transform = isHidden ? 'rotate(180deg)' : 'rotate(0deg)';
+    }
+  });
+})();
+</script>
