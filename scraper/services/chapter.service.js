@@ -130,6 +130,29 @@ const ChapterService = {
   },
   
   /**
+   * Get all chapters for a comic that do not have any images yet.
+   * Used to avoid skipping chapters left imageless after interrupted scrapes.
+   *
+   * @param {number} comicId - Comic database ID
+   * @returns {Promise<Array>} Chapters missing image rows
+   */
+  async getChaptersWithoutImagesByComicId(comicId) {
+    try {
+      const sql = `
+        SELECT c.id, c.komik_id, c.param, c.source_id, c.chapter_label
+        FROM chapter c
+        LEFT JOIN image i ON i.chapter_id = c.id
+        WHERE c.komik_id = ? AND i.id IS NULL
+        ORDER BY c.id ASC
+      `;
+      return await db.query(sql, [comicId]);
+    } catch (error) {
+      logger.error(`ChapterService.getChaptersWithoutImagesByComicId failed: ${error.message}`, { comicId });
+      throw error;
+    }
+  },
+
+  /**
    * Get all chapter params for a comic (for quick existence check)
    * 
    * @param {number} comicId - Comic database ID
