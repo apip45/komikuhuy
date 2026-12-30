@@ -16,7 +16,7 @@ File referensi lama (`database/schema.sql` dan `database/migrations/add_status_a
 | `npm run migrate:status` | Menampilkan status setiap migrasi (`APPLIED`, `PENDING`, `MODIFIED`, `MISSING FILE`). |
 | `npm run migrate:fresh` | Menghapus semua tabel MySQL lalu menjalankan ulang seluruh migrasi dari awal. |
 | `npm run migrate:create -- <nama>` | Membuat file migrasi baru bernomor urut berikutnya (default `.js`). |
-| `npm run migrate:mongo` | Menjalankan `syncIndexes()` untuk semua model Mongoose (`User`, `Bookmark`, `ReadingHistory`, `ReadChapter`). |
+| `npm run migrate:mongo` | Menjalankan `syncIndexes()` untuk semua model Mongoose (`User`, `Bookmark`, `ReadingHistory`, `ReadChapter`, `ScraperSchedule`, `ScraperProxyConfig`). |
 | `npm run migrate:all` | Menjalankan migrasi MySQL (`up`) lalu sinkronisasi index MongoDB. |
 
 ### Flag Tambahan
@@ -44,6 +44,8 @@ Gunakan `--` sebelum flag saat memanggil lewat `npm run`:
 ### Migrasi Awal
 1. `database/migrations/001_create_initial_tables.js` — Membuat tabel `komik`, `chapter`, dan `image` sesuai `database/schema.sql`.
 2. `database/migrations/002_add_komik_metadata_columns.js` — Menambahkan kolom `status`, `author`, `comic_type`, `last_scraped`, serta index `idx_status` dan `idx_last_scraped` secara idempoten (sesuai `add_status_author.sql`).
+3. `database/migrations/003_add_source_columns.js` — Menambahkan kolom tracking multi-source (`komik.source`, `komik.source_id`, `chapter.source_id`) beserta index-nya.
+4. `database/migrations/004_add_filter_and_search_indexes.js` — Menambahkan index filter & pencarian (`idx_comic_type`, `idx_created_at`, `idx_type_status_updated`, dan FULLTEXT `ft_komik_title`).
 
 ### Format File `.js` (Direkomendasikan)
 

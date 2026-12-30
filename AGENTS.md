@@ -23,6 +23,7 @@ Panduan ringkas dan praktis untuk AI coding agents dan developer saat melakukan 
 
 ```text
 app.js                         # Entry point Express (load dotenv, connect Mongo + MySQL, session, routes, error handlers)
+ecosystem.config.js            # Konfigurasi PM2 single-instance (fork) khusus VPS RAM 1GB
 config/
   mongo.js                     # Koneksi Mongoose ke MongoDB
   mysql.js                     # Connection pool mysql2/promise (pool, query, transaction)
@@ -68,6 +69,7 @@ database/
   migrations/                  # File migrasi berversi: /^\d{3,}_.+\.(js|sql)$/
   schema.sql                   # Referensi skema awal (legacy, jangan dihapus)
   README.md                    # Dokumentasi lengkap migrasi
+scripts/                       # Utility scripts (setup-server.sh untuk Ubuntu + MariaDB + PM2 + Caddy)
 scraper/                       # CLI scraper mandiri (JANGAN di-import ke Express server)
 docs/                          # Dokumentasi implementasi historis
 ```
@@ -102,6 +104,7 @@ docs/                          # Dokumentasi implementasi historis
 ```bash
 npm start            # Jalankan server (node app.js)
 npm run dev          # Development mode dengan nodemon
+sudo ./scripts/setup-server.sh --domain komik.example.com  # Setup awal Ubuntu (Node + MariaDB + PM2 + Caddy, tanpa Mongo lokal)
 ```
 
 ### Database Migrations
