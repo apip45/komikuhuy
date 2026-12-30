@@ -629,7 +629,7 @@ const ScraperAdminController = {
         });
       }
 
-      res.redirect('/admin/scraper?success=progress_reset');
+      res.redirect('/admin/scraper?success=progress_reset&source=' + encodeURIComponent(source));
     } catch (error) {
       logger.error(`Reset progress error: ${error.message}`);
       res.status(500).json({
@@ -794,13 +794,14 @@ const ScraperAdminController = {
         });
       }
 
-      res.redirect('/admin/scraper?success=full_started');
+      res.redirect('/admin/scraper?success=full_started&source=' + encodeURIComponent(options.source));
     } catch (error) {
       logger.error(`Run full scraper error: ${error.message}`);
       if (wantsJson(req)) {
         return res.status(500).json({ success: false, error: error.message });
       }
-      res.redirect('/admin/scraper?error=start_failed');
+      const errSource = req.body?.source ? '&source=' + encodeURIComponent(resolveSource(req.body.source)) : '';
+      res.redirect('/admin/scraper?error=start_failed' + errSource);
     }
   },
 
@@ -860,13 +861,14 @@ const ScraperAdminController = {
         });
       }
 
-      res.redirect('/admin/scraper?success=latest_started');
+      res.redirect('/admin/scraper?success=latest_started&source=' + encodeURIComponent(options.source));
     } catch (error) {
       logger.error(`Run latest scraper error: ${error.message}`);
       if (req.xhr) {
         return res.status(500).json({ success: false, error: error.message });
       }
-      res.redirect('/admin/scraper?error=start_failed');
+      const errSource = req.body?.source ? '&source=' + encodeURIComponent(resolveSource(req.body.source)) : '';
+      res.redirect('/admin/scraper?error=start_failed' + errSource);
     }
   },
 
@@ -920,13 +922,14 @@ const ScraperAdminController = {
         });
       }
 
-      res.redirect('/admin/scraper?success=fix_started');
+      res.redirect('/admin/scraper?success=fix_started&source=' + encodeURIComponent(options.source));
     } catch (error) {
       logger.error(`Run fix chapters error: ${error.message}`);
       if (req.xhr) {
         return res.status(500).json({ success: false, error: error.message });
       }
-      res.redirect('/admin/scraper?error=start_failed');
+      const errSource = req.body?.source ? '&source=' + encodeURIComponent(resolveSource(req.body.source, true)) : '';
+      res.redirect('/admin/scraper?error=start_failed' + errSource);
     }
   },
 
@@ -992,13 +995,14 @@ const ScraperAdminController = {
         });
       }
 
-      res.redirect('/admin/scraper?success=single_started');
+      res.redirect('/admin/scraper?success=single_started&source=' + encodeURIComponent(options.source));
     } catch (error) {
       logger.error(`Run single comic scraper error: ${error.message}`);
       if (wantsJson(req)) {
         return res.status(500).json({ success: false, error: error.message });
       }
-      res.redirect('/admin/scraper?error=start_failed');
+      const errSource = req.body?.source ? '&source=' + encodeURIComponent(resolveSource(req.body.source)) : '';
+      res.redirect('/admin/scraper?error=start_failed' + errSource);
     }
   },
 

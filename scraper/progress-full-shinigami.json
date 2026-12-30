@@ -1,0 +1,72 @@
+{
+  "version": 2,
+  "source": "shinigami",
+  "strategy": "queue",
+  "branchesCount": 2,
+  "proxyMode": "off",
+  "branchesPerProxy": 2,
+  "startPage": 2,
+  "endPage": 3,
+  "nextPage": 3,
+  "lastPage": 0,
+  "completedPages": [],
+  "partialPages": {
+    "1": {
+      "totalComics": 30,
+      "completedComics": [
+        "shinigami:370e56ca-2bc3-49f5-a435-6363866c27fd",
+        "shinigami:80b7ff31-35c3-4b27-91ab-9e9c797164f9"
+      ],
+      "stoppedAt": null
+    },
+    "2": {
+      "totalComics": 30,
+      "completedComics": [
+        "shinigami:b68bd8de-1494-489e-88f1-fa8b5a4f4d09",
+        "shinigami:f32c876f-ebe6-42fa-8eec-8cb32eecd5b2",
+        "shinigami:7f37b8bb-20a4-4cbc-b21f-0d96365806c7"
+      ],
+      "stoppedAt": null
+    }
+  },
+  "failedPages": [],
+  "failedComics": [],
+  "failedChapters": [],
+  "branches": {
+    "1": {
+      "status": "running",
+      "currentPage": 1,
+      "lastPage": null,
+      "proxy": "direct",
+      "comicsDone": 2,
+      "chaptersDone": 84,
+      "errors": 0
+    },
+    "2": {
+      "status": "running",
+      "currentPage": 2,
+      "lastPage": null,
+      "proxy": "direct",
+      "comicsDone": 2,
+      "chaptersDone": 72,
+      "errors": 0
+    }
+  },
+  "proxySnapshot": {
+    "mode": "off",
+    "branchesPerProxy": 2,
+    "total": 0,
+    "healthy": 0,
+    "cooldown": 0,
+    "dead": 0,
+    "proxies": []
+  },
+  "options": {
+    "skipChapters": false,
+    "skipImages": false
+  },
+  "status": "in_progress",
+  "stopReason": null,
+  "stoppedAt": null,
+  "lastUpdated": "2026-12-30T06:05:46.937Z"
+}

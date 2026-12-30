@@ -962,8 +962,27 @@
     return sourceSelect ? sourceSelect.value : 'komiku';
   }
 
+  function restoreSelectedSource() {
+    if (!sourceSelect) return;
+    try {
+      const urlSource = new URLSearchParams(window.location.search).get('source');
+      const savedSource = localStorage.getItem('af_admin_scraper_source');
+      const preferred = urlSource || savedSource;
+      if (preferred === 'komiku' || preferred === 'shinigami') {
+        sourceSelect.value = preferred;
+      }
+    } catch (e) {
+      // Ignore storage access errors
+    }
+  }
+
   function syncSource() {
     const source = getSelectedSource();
+    try {
+      localStorage.setItem('af_admin_scraper_source', source);
+    } catch (e) {
+      // Ignore storage access errors
+    }
     sourceInputs.forEach(function(input) {
       input.value = source;
     });
@@ -1129,7 +1148,8 @@
     }
   });
   
-  // Load on page load
+  // Load on page load (restore selected source from URL query or localStorage)
+  restoreSelectedSource();
   syncSource();
   
   // Refresh every 5 seconds

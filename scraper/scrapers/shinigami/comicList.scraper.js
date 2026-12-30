@@ -114,8 +114,9 @@ const ShinigamiComicListScraper = {
       .filter(Boolean);
 
     const rawMeta = payload.meta || {};
-    const currentPage = Number(rawMeta.page) || page;
-    const hasMetaTotalPage = Number(rawMeta.total_page) > 0;
+    const hasExplicitMetaPage = Number(rawMeta.page) > 0;
+    const currentPage = hasExplicitMetaPage ? Number(rawMeta.page) : page;
+    const hasMetaTotalPage = hasExplicitMetaPage && Number(rawMeta.total_page) > 0;
     const totalPages = hasMetaTotalPage
       ? Number(rawMeta.total_page)
       : (rawMeta.has_next === false ? currentPage : (comics.length >= pageSize ? currentPage + 1 : currentPage));
@@ -135,7 +136,7 @@ const ShinigamiComicListScraper = {
       hasPrev: currentPage > 1
     };
 
-    logger.info(`[Shinigami] Found ${comics.length} comics on page ${page} (hasNext=${hasNext})`);
+    logger.info(`[Shinigami] Found ${comics.length} comics on page ${page} (offset=${offset}, limit=${meta.pageSize}, hasNext=${hasNext})`);
     return { comics, meta };
   },
 
