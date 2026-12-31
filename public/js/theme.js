@@ -86,6 +86,7 @@
     var shouldPersist = persist !== false;
     var root = document.documentElement;
 
+    root.classList.add('theme-switching');
     root.classList.toggle('dark', normalized === 'dark');
     root.dataset.theme = normalized;
 
@@ -100,6 +101,15 @@
     }
 
     syncToggleButtons(normalized);
+
+    void root.offsetWidth;
+    if (typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(function () {
+        root.classList.remove('theme-switching');
+      });
+    } else {
+      root.classList.remove('theme-switching');
+    }
 
     try {
       window.dispatchEvent(new CustomEvent('af:themechange', {

@@ -143,6 +143,13 @@ html {
   font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
 
+html.theme-switching,
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition: none !important;
+}
+
 body.af-body {
   background-color: var(--bg-canvas);
   color: var(--text-primary);
@@ -160,6 +167,22 @@ h1, h2, h3, h4, .font-display {
 .font-mono-num,
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Fluid Display Typography */
+.hero-display-title {
+  font-size: clamp(1.625rem, 1.15rem + 1.9vw, 2.75rem);
+  line-height: 1.14;
+}
+
+.page-display-title {
+  font-size: clamp(1.375rem, 1.05rem + 1.3vw, 2.25rem);
+  line-height: 1.2;
+}
+
+.section-page-title {
+  font-size: clamp(1.5rem, 1.18rem + 1.2vw, 2.25rem);
+  line-height: 1.18;
 }
 
 /* Scrollbar */
@@ -411,7 +434,8 @@ html:not(.dark) .input-glass {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
-  padding: 0.475rem 0.875rem;
+  min-height: 40px;
+  padding: 0.5rem 0.875rem;
   border-radius: 0.75rem;
   font-size: 0.9rem;
   font-weight: 500;
