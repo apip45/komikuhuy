@@ -17,13 +17,14 @@
 <!-- Hero Spotlight -->
 <section class="surface-card rounded-3xl overflow-hidden relative mb-10 md:mb-12">
   <% if (heroBackdrop) { %>
-    <img
-      src="<%= heroBackdrop %>"
-      alt=""
-      aria-hidden="true"
-      referrerpolicy="no-referrer"
-      class="absolute inset-0 w-full h-full object-cover blur-2xl scale-110 opacity-20 dark:opacity-25 pointer-events-none select-none"
-    >
+    <div class="absolute inset-0 overflow-hidden pointer-events-none" aria-hidden="true">
+      <img
+        src="<%= heroBackdrop %>"
+        alt=""
+        referrerpolicy="no-referrer"
+        class="w-full h-full object-cover blur-2xl scale-105 opacity-20 dark:opacity-25 select-none"
+      >
+    </div>
   <% } %>
   <div
     class="absolute inset-0 pointer-events-none"
@@ -35,7 +36,7 @@
     <!-- Left Column: Copy, Search, Actions, Stats -->
     <div class="<%= heroPrimary ? 'lg:col-span-6' : 'lg:col-span-12 max-w-3xl' %> space-y-6">
       <div class="space-y-3">
-        <h1 class="font-display text-3xl sm:text-4xl lg:text-[2.85rem] font-extrabold text-primary leading-[1.12] tracking-tight">
+        <h1 class="font-display hero-display-title font-extrabold text-primary tracking-tight">
           Baca Manga, Manhwa &amp; Manhua Tanpa Distraksi
         </h1>
         <p class="text-secondary text-base sm:text-lg leading-relaxed max-w-xl">
@@ -210,12 +211,12 @@
   <section class="mb-10 md:mb-12">
     <div class="flex items-center justify-between gap-4 mb-5">
       <h2 class="font-display text-xl sm:text-2xl font-bold text-primary">Lanjutkan Membaca</h2>
-      <a href="/my/history" class="text-sm font-medium text-accent hover:opacity-80 transition-opacity whitespace-nowrap">
+      <a href="/my/history" class="text-sm font-medium text-accent hover:opacity-80 transition-opacity whitespace-nowrap py-1.5">
         Semua Riwayat &rarr;
       </a>
     </div>
 
-    <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-4">
+    <div class="grid grid-cols-2 min-[540px]:grid-cols-3 md:grid-cols-6 gap-3.5 sm:gap-4">
       <% homeContinue.forEach(function (item) { %>
         <a href="/resume/<%= item.comicParam %>" class="comic-card rounded-2xl overflow-hidden flex flex-col group">
           <div class="relative aspect-[3/4] bg-subtle overflow-hidden">
@@ -268,7 +269,7 @@
         Hapus Riwayat
       </button>
     </div>
-    <div id="guest-continue-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-4"></div>
+    <div id="guest-continue-grid" class="grid grid-cols-2 min-[540px]:grid-cols-3 md:grid-cols-6 gap-3.5 sm:gap-4"></div>
   </section>
   <script src="/js/guestHistory.js"></script>
   <script>
@@ -357,13 +358,13 @@
 <section class="mb-10 md:mb-12">
   <div class="flex items-center justify-between gap-4 mb-5">
     <h2 class="font-display text-xl sm:text-2xl font-bold text-primary">Pilihan Populer</h2>
-    <a href="/comics" class="text-sm font-medium text-accent hover:opacity-80 transition-opacity whitespace-nowrap">
+    <a href="/comics" class="text-sm font-medium text-accent hover:opacity-80 transition-opacity whitespace-nowrap py-1.5">
       Lihat Semua &rarr;
     </a>
   </div>
 
   <% if (homeFeatured.length > 0) { %>
-    <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+    <div class="grid grid-cols-2 min-[540px]:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3.5 sm:gap-4">
       <% homeFeatured.forEach(function (comic) { %>
         <a href="/comics/<%= comic.param %>" class="comic-card rounded-2xl overflow-hidden flex flex-col group">
           <div class="relative aspect-[3/4] bg-subtle overflow-hidden">
@@ -418,13 +419,13 @@
 <section class="mb-10 md:mb-12">
   <div class="flex items-center justify-between gap-4 mb-5">
     <h2 class="font-display text-xl sm:text-2xl font-bold text-primary">Update Terbaru</h2>
-    <a href="/comics?sort=latest" class="text-sm font-medium text-accent hover:opacity-80 transition-opacity whitespace-nowrap">
+    <a href="/comics?sort=latest" class="text-sm font-medium text-accent hover:opacity-80 transition-opacity whitespace-nowrap py-1.5">
       Lihat Semua &rarr;
     </a>
   </div>
 
   <% if (homeLatest.length > 0) { %>
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
       <% homeLatest.forEach(function (comic) { %>
         <%
           let timeAgo = '';
@@ -512,10 +513,10 @@
     <p class="text-sm text-secondary mt-0.5">Langsung filter katalog sesuai format favoritmu.</p>
   </div>
   <div class="flex flex-wrap gap-2">
-    <a href="/comics?type=manga" class="btn-glass px-4 py-2 rounded-xl text-sm">Manga</a>
-    <a href="/comics?type=manhwa" class="btn-glass px-4 py-2 rounded-xl text-sm">Manhwa</a>
-    <a href="/comics?type=manhua" class="btn-glass px-4 py-2 rounded-xl text-sm">Manhua</a>
-    <a href="/comics?status=completed" class="btn-glass px-4 py-2 rounded-xl text-sm">Tamat</a>
-    <a href="/comics?sort=latest" class="btn-primary px-4 py-2 rounded-xl text-sm">Terbaru</a>
+    <a href="/comics?type=manga" class="btn-glass min-h-[40px] px-4 rounded-xl text-sm">Manga</a>
+    <a href="/comics?type=manhwa" class="btn-glass min-h-[40px] px-4 rounded-xl text-sm">Manhwa</a>
+    <a href="/comics?type=manhua" class="btn-glass min-h-[40px] px-4 rounded-xl text-sm">Manhua</a>
+    <a href="/comics?status=completed" class="btn-glass min-h-[40px] px-4 rounded-xl text-sm">Tamat</a>
+    <a href="/comics?sort=latest" class="btn-primary min-h-[40px] px-4 rounded-xl text-sm">Terbaru</a>
   </div>
 </section>

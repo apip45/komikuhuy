@@ -13,7 +13,7 @@
   <!-- Header -->
   <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
     <div>
-      <h1 class="font-display text-3xl sm:text-4xl font-extrabold text-primary">Bookmark Saya</h1>
+      <h1 class="font-display section-page-title font-extrabold text-primary">Bookmark Saya</h1>
       <p class="text-secondary text-sm sm:text-base mt-1">
         <% if (safePagination.totalItems > 0) { %>
           Kamu menyimpan <span class="text-accent font-semibold tabular-nums"><%= safePagination.totalItems.toLocaleString('id-ID') %></span> komik favorit
@@ -67,7 +67,7 @@
     </div>
   <% } else { %>
     <!-- Bookmark Cards Grid -->
-    <div id="bookmarks-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-5">
+    <div id="bookmarks-grid" class="grid grid-cols-2 min-[540px]:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3.5 sm:gap-4 lg:gap-5">
       <% safeBookmarks.forEach(function (bookmark) { %>
         <article class="bookmark-card comic-card rounded-2xl overflow-hidden flex flex-col group">
           <a href="/comics/<%= bookmark.comicParam %>" class="block relative aspect-[3/4] bg-subtle overflow-hidden">

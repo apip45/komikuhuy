@@ -23,12 +23,12 @@
   class="fixed top-3 left-3 right-3 z-50 pointer-events-none"
   style="transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1); transform: translateY(0);"
 >
-  <div class="glass-surface-strong rounded-2xl max-w-5xl mx-auto px-2.5 sm:px-4 h-14 flex items-center justify-between gap-2 pointer-events-auto">
+  <div class="glass-surface-strong rounded-2xl max-w-5xl mx-auto px-2 sm:px-4 h-14 flex items-center justify-between gap-2 pointer-events-auto">
     <!-- Left: Back & Title -->
-    <div class="flex items-center gap-2 min-w-0">
+    <div class="flex items-center gap-2 min-w-0 sm:flex-1">
       <a
         href="/comics/<%= comic.param %>"
-        class="btn-ghost w-9 h-9 rounded-xl flex-shrink-0"
+        class="btn-ghost w-10 h-10 rounded-xl flex-shrink-0"
         title="Kembali ke detail komik"
         aria-label="Kembali ke detail komik"
       >
@@ -36,7 +36,7 @@
           <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" />
         </svg>
       </a>
-      <div class="min-w-0">
+      <div class="hidden sm:block min-w-0">
         <h1 class="font-display text-xs sm:text-sm font-bold text-primary truncate leading-tight">
           <%= comic.title %>
         </h1>
@@ -47,11 +47,11 @@
     </div>
 
     <!-- Right: Controls -->
-    <div class="flex items-center gap-1.5 flex-shrink-0">
+    <div class="flex items-center gap-1.5 flex-1 sm:flex-initial justify-end min-w-0">
       <% if (readerNav.prev) { %>
         <a
           href="/comics/<%= comic.param %>/<%= readerNav.prev.param %>"
-          class="btn-glass h-9 px-2.5 rounded-xl text-xs"
+          class="hidden md:inline-flex items-center justify-center btn-glass h-10 px-3 rounded-xl text-xs flex-shrink-0"
           title="<%= readerNav.prev.label %>"
           aria-label="Chapter sebelumnya"
         >
@@ -61,7 +61,7 @@
           <span class="hidden lg:inline">Prev</span>
         </a>
       <% } else { %>
-        <span class="inline-flex items-center justify-center h-9 px-2.5 rounded-xl text-xs text-muted opacity-40 border border-subtle cursor-not-allowed" aria-disabled="true">
+        <span class="hidden md:inline-flex items-center justify-center h-10 px-3 rounded-xl text-xs text-muted opacity-40 border border-subtle cursor-not-allowed flex-shrink-0" aria-disabled="true">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
             <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
           </svg>
@@ -72,7 +72,7 @@
         <select
           id="chapter-switcher"
           aria-label="Pilih chapter"
-          class="input-field h-9 max-w-[104px] sm:max-w-[155px] px-2 rounded-xl text-xs cursor-pointer"
+          class="input-field flex-1 min-w-0 sm:flex-initial sm:max-w-[165px] h-10 px-2.5 py-2 rounded-xl text-xs sm:text-sm leading-5 cursor-pointer truncate"
         >
           <% readerChapters.forEach(function (ch) { %>
             <option value="/comics/<%= comic.param %>/<%= ch.param %>" <%= ch.param === chapter.param ? 'selected' : '' %>>
@@ -82,14 +82,14 @@
         </select>
       <% } %>
 
-      <span id="page-progress" class="h-9 px-2.5 inline-flex items-center rounded-xl bg-accent-soft text-accent text-xs font-semibold whitespace-nowrap tabular-nums">
+      <span id="page-progress" class="h-10 px-2.5 inline-flex items-center rounded-xl bg-accent-soft text-accent text-xs font-semibold whitespace-nowrap tabular-nums flex-shrink-0">
         <%= readerPageCount > 0 ? '1 / ' + readerPageCount : '0 hal' %>
       </span>
 
       <button
         type="button"
         id="width-toggle-btn"
-        class="hidden sm:inline-flex items-center justify-center h-9 px-2.5 rounded-xl btn-glass text-xs"
+        class="hidden md:inline-flex items-center justify-center h-10 px-3 rounded-xl btn-glass text-xs flex-shrink-0"
         title="Ubah lebar baca"
       >
         <span id="width-toggle-label">Normal</span>
@@ -102,7 +102,7 @@
         aria-pressed="true"
         aria-label="Beralih ke mode terang"
         title="Beralih ke mode terang"
-        class="btn-glass w-9 h-9 rounded-xl flex-shrink-0"
+        class="btn-glass w-10 h-10 rounded-xl flex-shrink-0"
       >
         <svg class="theme-icon-sun w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
           <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v2.25m6.364.386l-1.591 1.591M21 12h-2.25m-.386 6.364l-1.591-1.591M12 18.75V21m-4.773-4.227l-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z" />
@@ -115,7 +115,7 @@
       <% if (readerNav.next) { %>
         <a
           href="/comics/<%= comic.param %>/<%= readerNav.next.param %>"
-          class="btn-primary h-9 px-2.5 rounded-xl text-xs"
+          class="hidden md:inline-flex items-center justify-center btn-primary h-10 px-3 rounded-xl text-xs flex-shrink-0"
           title="<%= readerNav.next.label %>"
           aria-label="Chapter berikutnya"
         >
@@ -125,7 +125,7 @@
           </svg>
         </a>
       <% } else { %>
-        <span class="inline-flex items-center justify-center h-9 px-2.5 rounded-xl text-xs text-muted opacity-40 border border-subtle cursor-not-allowed" aria-disabled="true">
+        <span class="hidden md:inline-flex items-center justify-center h-10 px-3 rounded-xl text-xs text-muted opacity-40 border border-subtle cursor-not-allowed flex-shrink-0" aria-disabled="true">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
             <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
           </svg>
@@ -213,11 +213,11 @@
   class="fixed bottom-3 left-3 right-3 z-50 pointer-events-none"
   style="transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1); transform: translateY(0);"
 >
-  <div class="glass-surface-strong rounded-2xl max-w-3xl mx-auto px-3 sm:px-4 h-14 flex items-center justify-between gap-2 pointer-events-auto">
+  <div class="glass-surface-strong rounded-2xl max-w-3xl mx-auto px-2 sm:px-4 h-14 flex items-center justify-between gap-1.5 sm:gap-2 pointer-events-auto">
     <!-- Prev Chapter -->
-    <div class="flex-1 min-w-0">
+    <div class="flex-shrink-0 sm:flex-1 min-w-0">
       <% if (readerNav.prev) { %>
-        <a href="/comics/<%= comic.param %>/<%= readerNav.prev.param %>" class="btn-glass h-9 px-3 rounded-xl text-xs sm:text-sm max-w-full">
+        <a href="/comics/<%= comic.param %>/<%= readerNav.prev.param %>" class="btn-glass h-10 px-2.5 sm:px-3 rounded-xl text-xs sm:text-sm max-w-full">
           <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
             <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
           </svg>
@@ -228,16 +228,16 @@
     </div>
 
     <!-- Center: Comic Detail Link -->
-    <div class="flex-shrink-0 text-center">
-      <a href="/comics/<%= comic.param %>" class="btn-ghost h-9 px-3 rounded-xl text-xs sm:text-sm text-accent font-semibold whitespace-nowrap">
-        <%= chapter.label %>
+    <div class="flex-1 sm:flex-shrink-0 min-w-0 text-center">
+      <a href="/comics/<%= comic.param %>" class="btn-ghost h-10 px-2 sm:px-3 rounded-xl text-xs sm:text-sm text-accent font-semibold max-w-full inline-flex items-center justify-center">
+        <span class="truncate"><%= chapter.label %></span>
       </a>
     </div>
 
     <!-- Next Chapter -->
-    <div class="flex-1 min-w-0 flex justify-end">
+    <div class="flex-shrink-0 sm:flex-1 min-w-0 flex justify-end">
       <% if (readerNav.next) { %>
-        <a href="/comics/<%= comic.param %>/<%= readerNav.next.param %>" class="btn-primary h-9 px-3.5 rounded-xl text-xs sm:text-sm max-w-full">
+        <a href="/comics/<%= comic.param %>/<%= readerNav.next.param %>" class="btn-primary h-10 px-2.5 sm:px-3.5 rounded-xl text-xs sm:text-sm max-w-full">
           <span class="hidden sm:inline truncate"><%= readerNav.next.label %></span>
           <span class="sm:hidden">Next</span>
           <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
@@ -245,7 +245,7 @@
           </svg>
         </a>
       <% } else { %>
-        <a href="/comics/<%= comic.param %>" class="btn-glass h-9 px-3.5 rounded-xl text-xs sm:text-sm">
+        <a href="/comics/<%= comic.param %>" class="btn-glass h-10 px-2.5 sm:px-3.5 rounded-xl text-xs sm:text-sm">
           <span>Selesai</span>
           <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
             <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" />
