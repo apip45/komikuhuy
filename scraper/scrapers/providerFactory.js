@@ -17,7 +17,7 @@ const DEFAULT_SOURCE = 'komiku';
 const providers = {
   komiku: {
     name: 'komiku',
-    label: 'Komiku.org',
+    label: 'Komiku (komiku.to)',
     ComicListScraper: KomikuComicListScraper,
     ComicDetailScraper: KomikuComicDetailScraper,
     ChapterScraper: KomikuChapterScraper

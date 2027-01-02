@@ -1,364 +1,409 @@
 /**
  * ===========================================
- * AF-Komik Scraper - Comic List Scraper
+ * AF-Komik Scraper - Komiku Comic List Scraper (v2)
  * ===========================================
- * 
- * Scrapes the comic list pages from komiku.org
- * Extracts basic comic info: param, title, URL
- * 
- * Target URLs:
- * - https://komiku.org/daftar-komik/page/{n}/ (uses .manga-grid with article.manga-card)
- * - https://api.komiku.org/manga/ (for latest updates, uses .bge)
+ *
+ * Fetches comic lists, latest updates, popular comics, and search results
+ * from the new Komiku JSON API ({KOMIKU_BASE_URL}/api/comics?view=list&page={n}).
  */
 
-const cheerio = require('cheerio');
 const config = require('../config/scraper.config');
 const logger = require('../config/logger');
-const { fetchHtml } = require('../utils/http');
+const { fetchJson } = require('../utils/http');
 const { withRetry } = require('../utils/retry');
 const { delayBetweenPages } = require('../utils/delay');
 
-// API endpoint for comic list (used by both full scrape and latest updates)
-// Uses pagination: https://api.komiku.org/manga/page/{n}/
-const API_BASE_URL = 'https://api.komiku.org/manga';
+const SOURCE = 'komiku';
+
+const getBaseUrl = () => {
+  return String(
+    process.env.KOMIKU_BASE_URL ||
+    config.komiku?.baseUrl ||
+    config.baseUrl ||
+    'https://komiku.to'
+  ).replace(/\/+$/, '');
+};
+
+const getApiBaseUrl = () => `${getBaseUrl()}/api`;
+
+const truncate = (str, maxLen) => {
+  if (str === null || str === undefined) return null;
+  const s = String(str).trim();
+  if (!s) return null;
+  return s.length > maxLen ? s.slice(0, maxLen) : s;
+};
+
+const isProxyExhaustedError = (error) => {
+  return Boolean(error && (error.isProxyExhausted || error.code === 'PROXY_EXHAUSTED'));
+};
 
 /**
- * Comic List Scraper
+ * Pick the highest-resolution variant URL from a Komiku thumbnail object.
+ *
+ * @param {string|Object|null|undefined} thumbnail
+ * @param {string|null} [fallback=null]
+ * @returns {string|null}
+ */
+const pickThumbnailUrl = (thumbnail, fallback = null) => {
+  if (!thumbnail) return fallback;
+  if (typeof thumbnail === 'string') {
+    const trimmed = thumbnail.trim();
+    return trimmed || fallback;
+  }
+
+  if (thumbnail && typeof thumbnail === 'object') {
+    if (thumbnail.variants && typeof thumbnail.variants === 'object') {
+      const entries = Object.entries(thumbnail.variants).filter(
+        ([, val]) => typeof val === 'string' && val.trim().length > 0
+      );
+      if (entries.length > 0) {
+        entries.sort((a, b) => {
+          const wa = parseInt((a[0].match(/(\d+)/) || [])[1] || '0', 10);
+          const wb = parseInt((b[0].match(/(\d+)/) || [])[1] || '0', 10);
+          return wb - wa;
+        });
+        return entries[0][1].trim();
+      }
+    }
+    if (typeof thumbnail.url === 'string' && thumbnail.url.trim()) {
+      return thumbnail.url.trim();
+    }
+  }
+
+  return fallback;
+};
+
+/**
+ * Strictly map raw type label to MySQL ENUM('Manga', 'Manhwa', 'Manhua', 'Webtoon', 'Other').
+ *
+ * @param {string} raw
+ * @returns {string}
+ */
+const mapComicType = (raw) => {
+  const text = String(raw || '').trim();
+  if (/manhwa/i.test(text)) return 'Manhwa';
+  if (/manhua/i.test(text)) return 'Manhua';
+  if (/webtoon|web\s*comic/i.test(text)) return 'Webtoon';
+  if (/manga/i.test(text)) return 'Manga';
+  if (/lainnya|other/i.test(text)) return 'Other';
+  return 'Manga';
+};
+
+/**
+ * Strictly map raw status label to MySQL ENUM('Ongoing', 'Completed', 'Hiatus', 'Dropped').
+ *
+ * @param {string} raw
+ * @returns {string}
+ */
+const mapStatus = (raw) => {
+  const text = String(raw || '').trim();
+  if (/completed|tamat|end|finished/i.test(text)) return 'Completed';
+  if (/hiatus/i.test(text)) return 'Hiatus';
+  if (/dropped|cancel/i.test(text)) return 'Dropped';
+  return 'Ongoing';
+};
+
+/**
+ * Komiku Comic List Scraper
  */
 const ComicListScraper = {
-  
+
   /**
-   * Extract comic param from URL
-   * Example: /manga/one-piece/ -> one-piece
-   * 
-   * @param {string} url - Comic URL
-   * @returns {string|null} Comic param
+   * Extract comic slug/param from URL or raw slug string.
+   * Example: https://komiku.to/manga/the-graymark -> the-graymark
+   *
+   * @param {string} url
+   * @returns {string|null}
    */
   extractParam(url) {
     if (!url) return null;
-    
-    // Match /manga/{param}/ pattern
-    const match = url.match(/\/manga\/([^/]+)\/?$/);
-    return match ? match[1] : null;
+    const cleaned = String(url).trim().split(/[?#]/)[0].replace(/\/+$/, '');
+    if (!cleaned) return null;
+
+    const mangaMatch = cleaned.match(/\/manga\/([^/]+)$/i);
+    if (mangaMatch) return mangaMatch[1];
+
+    if (!cleaned.includes('/') && !cleaned.includes(':')) {
+      return cleaned;
+    }
+
+    const parts = cleaned.split('/').filter(Boolean);
+    return parts.length > 0 ? parts[parts.length - 1] : null;
   },
-  
+
   /**
-   * Scrape a single comic list page (daftar-komik)
-   * Uses .manga-grid > article.manga-card structure
-   * 
-   * @param {number} pageNum - Page number (1-based)
-   * @returns {Promise<Array>} Array of comic info objects
+   * Normalize a single comic item from /api/comics.
+   *
+   * @param {Object} item
+   * @returns {Object|null}
    */
-  async scrapePage(pageNum) {
-    const url = pageNum === 1 
-      ? `${config.baseUrl}/daftar-komik/`
-      : `${config.baseUrl}/daftar-komik/page/${pageNum}/`;
-    
-    logger.info(`Scraping comic list page ${pageNum}: ${url}`);
-    
+  normalizeListItem(item) {
+    if (!item || !item.slug) {
+      return null;
+    }
+
+    const slug = truncate(String(item.slug).trim(), 255);
+    if (!slug) return null;
+
+    const baseUrl = getBaseUrl();
+    const title = truncate(item.title || slug, 500) || slug;
+    const description = truncate(item.blurb || item.summary || '', 2000) || null;
+    const genres = Array.isArray(item.genres)
+      ? [...new Set(item.genres.map(g => (typeof g === 'string' ? g : g?.name || '').trim()).filter(Boolean))]
+      : [];
+    const latestNumber = item.latest_chapter?.number;
+    const latestChapter = (latestNumber !== undefined && latestNumber !== null && latestNumber !== '')
+      ? truncate(`Chapter ${latestNumber}`, 50)
+      : null;
+
+    return {
+      source: SOURCE,
+      sourceId: slug,
+      param: slug,
+      title,
+      thumbnail: pickThumbnailUrl(item.thumbnail, null),
+      description,
+      genres,
+      comicType: mapComicType(item.type?.name || item.type?.slug || ''),
+      status: mapStatus(item.status?.name || item.status?.slug || ''),
+      latestChapter,
+      isPremium: Boolean(item.is_premium),
+      url: `${baseUrl}/manga/${slug}`
+    };
+  },
+
+  /**
+   * Fetch a page of comics along with pagination metadata.
+   *
+   * @param {number} [pageNum=1]
+   * @param {Object} [opts={}]
+   * @param {string} [opts.sort]
+   * @param {string} [opts.query]
+   * @returns {Promise<{ comics: Array, meta: Object }>}
+   */
+  async scrapePageWithMeta(pageNum = 1, opts = {}) {
+    const page = Math.max(1, parseInt(pageNum, 10) || 1);
+    const baseUrl = getBaseUrl();
+    const params = new URLSearchParams({
+      view: 'list',
+      page: String(page)
+    });
+
+    if (opts.sort) {
+      params.set('sort', String(opts.sort).trim());
+    }
+    if (opts.query) {
+      params.set('q', String(opts.query).trim());
+    }
+
+    const url = `${getApiBaseUrl()}/comics?${params.toString()}`;
+    logger.info(`[Komiku] Fetching comic list page ${page}: ${url}`);
+
     try {
-      const html = await withRetry(
-        () => fetchHtml(url),
-        { operation: `comic-list-page-${pageNum}`, throwOnFail: true }
+      const payload = await withRetry(
+        () => fetchJson(url, {
+          Referer: baseUrl,
+          Origin: baseUrl
+        }),
+        { operation: `komiku-list-page-${page}`, throwOnFail: true }
       );
-      
-      const $ = cheerio.load(html);
-      const comics = [];
-      
-      // Primary selector: article.manga-card inside .manga-grid
-      $('article.manga-card, .manga-grid article').each((index, element) => {
-        try {
-          const $el = $(element);
-          
-          // Get the first link (to manga page)
-          const $link = $el.find('a[href*="/manga/"]').first();
-          const comicUrl = $link.attr('href');
-          const param = this.extractParam(comicUrl);
-          
-          if (!param) {
-            return; // Skip if can't extract param
-          }
-          
-          // Get title from h4 inside the card
-          const title = $el.find('h4 a').text().trim() ||
-                       $el.find('h4').text().trim() ||
-                       $el.find('img').attr('alt')?.trim() || '';
-          
-          // Get thumbnail (lazy loaded with data-src)
-          const $img = $el.find('img').first();
-          const thumbnail = $img.attr('data-src') || $img.attr('src') || null;
-          
-          // Get type/genre from .meta
-          const metaText = $el.find('.meta').text().trim();
-          const typeMatch = metaText.match(/^(Manga|Manhwa|Manhua)/i);
-          const comicType = typeMatch ? typeMatch[1] : 'Unknown';
-          
-          comics.push({
-            param,
-            title,
-            thumbnail,
-            comicType,
-            url: comicUrl || `${config.baseUrl}/manga/${param}/`
-          });
-          
-        } catch (error) {
-          logger.warn(`Failed to parse comic entry: ${error.message}`);
-        }
-      });
-      
-      // Fallback: try .bge selector (old structure)
-      if (comics.length === 0) {
-        $('div.bge').each((index, element) => {
-          try {
-            const $el = $(element);
-            const $link = $el.find('a').first();
-            const comicUrl = $link.attr('href');
-            const param = this.extractParam(comicUrl);
-            
-            if (!param) return;
-            
-            const title = $el.find('.kan h3').text().trim() || 
-                         $el.find('h3').text().trim() ||
-                         $link.attr('title') || '';
-            
-            const $img = $el.find('.bgei img, img').first();
-            const thumbnail = $img.attr('src') || $img.attr('data-src') || null;
-            
-            const genreText = $el.find('.tpe1_inf b').text().trim() || '';
-            const typeMatch = genreText.match(/^(Manga|Manhwa|Manhua)/i);
-            const comicType = typeMatch ? typeMatch[1] : 'Unknown';
-            
-            comics.push({
-              param,
-              title,
-              thumbnail,
-              comicType,
-              url: comicUrl || `${config.baseUrl}/manga/${param}/`
-            });
-            
-          } catch (error) {
-            logger.warn(`Failed to parse comic entry (bge): ${error.message}`);
-          }
-        });
-      }
-      
-      logger.info(`Found ${comics.length} comics on page ${pageNum}`);
-      return comics;
-      
+
+      const rawItems = Array.isArray(payload?.items) ? payload.items : [];
+      const comics = rawItems
+        .map(item => this.normalizeListItem(item))
+        .filter(Boolean);
+
+      const currentPage = Number(payload?.page) > 0 ? Number(payload.page) : page;
+      const perPage = Number(payload?.per_page) > 0 ? Number(payload.per_page) : (config.komiku?.pageSize || 24);
+      const totalRecords = Number(payload?.total) > 0 ? Number(payload.total) : 0;
+      const totalPages = totalRecords > 0
+        ? Math.ceil(totalRecords / perPage)
+        : (comics.length >= perPage ? currentPage + 1 : currentPage);
+      const hasNext = totalRecords > 0
+        ? (currentPage < totalPages && comics.length > 0)
+        : (comics.length >= perPage);
+
+      const meta = {
+        page: currentPage,
+        perPage,
+        totalPages,
+        totalRecords,
+        hasNext,
+        hasPrev: currentPage > 1
+      };
+
+      logger.info(`[Komiku] Found ${comics.length} comics on page ${page} (total=${totalRecords}, totalPages=${totalPages}, hasNext=${hasNext})`);
+      return { comics, meta };
     } catch (error) {
-      logger.error(`Failed to scrape comic list page ${pageNum}: ${error.message}`);
+      logger.error(`[Komiku] Failed to scrape comic list page ${page}: ${error.message}`);
       throw error;
     }
   },
-  
+
   /**
-   * Scrape the latest updates page (via API)
-   * Uses https://api.komiku.org/manga/ which returns HTML with .bge structure
-   * 
-   * @param {number} pageNum - Page number (1-based)
-   * @returns {Promise<Array>} Array of comic info objects
+   * Scrape a single comic list page (returns comics array).
+   *
+   * @param {number} [pageNum=1]
+   * @param {Object} [opts={}]
+   * @returns {Promise<Array>}
+   */
+  async scrapePage(pageNum = 1, opts = {}) {
+    const { comics } = await this.scrapePageWithMeta(pageNum, opts);
+    return comics;
+  },
+
+  /**
+   * Scrape a single latest updates page.
+   *
+   * @param {number} [pageNum=1]
+   * @returns {Promise<Array>}
    */
   async scrapeLatestPage(pageNum = 1) {
-    // The API uses path-based pagination: /page/{n}/
-    const url = `${API_BASE_URL}/page/${pageNum}/`;
-    
-    logger.info(`Scraping latest updates page ${pageNum}: ${url}`);
-    
-    try {
-      const html = await withRetry(
-        () => fetchHtml(url, {
-          'Referer': 'https://komiku.org/pustaka/',
-          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
-        }),
-        { operation: `latest-page-${pageNum}`, throwOnFail: true }
-      );
-      
-      const $ = cheerio.load(html);
-      const comics = [];
-      
-      // Parse .bge entries from the API response (matches reference implementation)
-      $('div.bge').each((index, element) => {
-        try {
-          const $el = $(element);
-          
-          // Get title from .kan h3 (reference: $(el).find('.kan h3').text().trim())
-          const title = $el.find('.kan h3').text().trim();
-          
-          // Get param from link href (reference: href.split('/')[4])
-          const href = $el.find('.kan a').eq(0).attr('href');
-          const param = href?.split('/')[4];
-          
-          if (!title || !param) return;
-          
-          // Get thumbnail from .bgei img
-          const thumbnail = $el.find('.bgei img').attr('src') || null;
-          
-          // Get description from .kan p
-          const description = $el.find('.kan p').text().trim();
-          
-          // Get latest chapter from .new1 span (last one)
-          const latestChapter = $el.find('.new1 span').last().text().trim();
-          
-          // Get type from .tpe1_inf b
-          const comicType = $el.find('.tpe1_inf b').text().trim() || 'Unknown';
-          
-          comics.push({
-            param,
-            title,
-            thumbnail,
-            description,
-            comicType,
-            latestChapter,
-            url: `${config.baseUrl}/manga/${param}/`
-          });
-          
-        } catch (error) {
-          logger.warn(`Failed to parse latest comic entry: ${error.message}`);
-        }
-      });
-      
-      logger.info(`Found ${comics.length} comics on latest page ${pageNum}`);
-      return comics;
-      
-    } catch (error) {
-      logger.error(`Failed to scrape latest page ${pageNum}: ${error.message}`);
-      throw error;
-    }
+    return this.scrapePage(pageNum);
   },
-  
+
   /**
-   * Check if there's a next page
-   * 
-   * @param {number} pageNum - Current page number
-   * @returns {Promise<boolean>} True if next page exists
+   * Check whether a next page exists after pageNum.
+   *
+   * @param {number} pageNum
+   * @returns {Promise<boolean>}
    */
   async hasNextPage(pageNum) {
-    const nextPage = pageNum + 1;
-    const url = `${config.baseUrl}/daftar-komik/page/${nextPage}/`;
-    
     try {
-      const html = await fetchHtml(url);
-      const $ = cheerio.load(html);
-      
-      // Check if page has comic entries (either new or old structure)
-      const hasComics = $('article.manga-card').length > 0 || $('div.bge').length > 0;
-      return hasComics;
-      
+      const { meta } = await this.scrapePageWithMeta(pageNum);
+      return Boolean(meta.hasNext);
     } catch (error) {
       return false;
     }
   },
-  
+
   /**
-   * Scrape multiple pages of comic list
-   * 
-   * @param {Object} options - Scrape options
-   * @param {number} options.startPage - Starting page (default: 1)
-   * @param {number} options.endPage - Ending page (default: 0 = unlimited)
-   * @param {Function} options.onPageComplete - Callback after each page
-   * @returns {Promise<Array>} All comics from all pages
+   * Scrape multiple pages of comic list sequentially.
+   *
+   * @param {Object} [options={}]
+   * @param {number} [options.startPage=1]
+   * @param {number} [options.endPage=0]
+   * @param {Function} [options.onPageComplete=null]
+   * @returns {Promise<Array>}
    */
   async scrapeMultiplePages({ startPage = 1, endPage = 0, onPageComplete = null } = {}) {
     const allComics = [];
     let currentPage = startPage;
     let hasMore = true;
-    
-    logger.separator('Comic List Scraping');
-    
+
+    logger.separator('Komiku Comic List Scraping');
+
     while (hasMore) {
-      // Check page limit
       if (endPage > 0 && currentPage > endPage) {
         logger.info(`Reached page limit (${endPage}), stopping`);
         break;
       }
-      
+
       try {
-        const comics = await this.scrapePage(currentPage);
-        
+        const { comics, meta } = await this.scrapePageWithMeta(currentPage);
+
         if (comics.length === 0) {
           logger.info(`No comics found on page ${currentPage}, stopping`);
           break;
         }
-        
+
         allComics.push(...comics);
-        
-        // Callback for progress tracking
+
         if (onPageComplete) {
           await onPageComplete(currentPage, comics, allComics.length);
         }
-        
-        logger.progress('Comic List', currentPage, endPage || '∞', `${allComics.length} comics total`);
-        
-        // Check for next page
-        hasMore = await this.hasNextPage(currentPage);
-        
+
+        logger.progress('Comic List', currentPage, endPage || meta.totalPages || '∞', `${allComics.length} comics total`);
+
+        hasMore = Boolean(meta.hasNext);
         if (hasMore) {
           await delayBetweenPages();
         }
-        
+
         currentPage++;
-        
       } catch (error) {
+        if (isProxyExhaustedError(error)) {
+          throw error;
+        }
         logger.error(`Error on page ${currentPage}: ${error.message}`);
-        
-        // Continue to next page on error
         currentPage++;
         await delayBetweenPages();
       }
     }
-    
+
     logger.info(`Comic list scraping complete: ${allComics.length} comics from ${currentPage - startPage} pages`);
-    
     return allComics;
   },
-  
+
   /**
-   * Scrape latest comics (for periodic updates)
-   * 
-   * @param {number} pageLimit - Maximum pages to scrape
-   * @returns {Promise<Array>} Latest comics
+   * Scrape latest comics (for periodic updates) with deduplication by param.
+   *
+   * @param {number} [pageLimit=10]
+   * @returns {Promise<Array>}
    */
   async scrapeLatest(pageLimit = 10) {
     const allComics = [];
-    
-    logger.separator('Latest Comics Scraping');
-    
+    const seenParams = new Set();
+
+    logger.separator('Komiku Latest Comics Scraping');
+
     for (let page = 1; page <= pageLimit; page++) {
       try {
-        const comics = await this.scrapeLatestPage(page);
-        
+        const { comics, meta } = await this.scrapePageWithMeta(page);
+
         if (comics.length === 0) {
-          logger.info(`No more comics on latest page ${page}`);
+          logger.info(`[Komiku] No more comics on latest page ${page}`);
           break;
         }
-        
-        allComics.push(...comics);
-        logger.progress('Latest Comics', page, pageLimit, `${allComics.length} comics`);
-        
+
+        for (const comic of comics) {
+          if (!seenParams.has(comic.param)) {
+            seenParams.add(comic.param);
+            allComics.push(comic);
+          }
+        }
+
+        logger.progress('Komiku Latest', page, pageLimit, `${allComics.length} unique comics`);
+
+        if (!meta.hasNext) {
+          logger.info(`[Komiku] Reached last page (${meta.totalPages}), stopping`);
+          break;
+        }
+
         if (page < pageLimit) {
           await delayBetweenPages();
         }
-        
       } catch (error) {
-        logger.warn(`Error on latest page ${page}: ${error.message}`);
-        // Continue to next page
+        logger.warn(`[Komiku] Error on latest page ${page}: ${error.message}`);
+        if (error.isCloudflare || isProxyExhaustedError(error)) {
+          throw error;
+        }
       }
     }
-    
-    // Remove duplicates based on param
-    const uniqueComics = [];
-    const seenParams = new Set();
-    
-    for (const comic of allComics) {
-      if (!seenParams.has(comic.param)) {
-        seenParams.add(comic.param);
-        uniqueComics.push(comic);
-      }
-    }
-    
-    logger.info(`Latest scraping complete: ${uniqueComics.length} unique comics`);
-    
-    return uniqueComics;
+
+    logger.info(`[Komiku] Latest scraping complete: ${allComics.length} unique comics`);
+    return allComics;
+  },
+
+  /**
+   * Fetch popular comics.
+   *
+   * @param {number} [pageNum=1]
+   * @returns {Promise<Array>}
+   */
+  async scrapePopular(pageNum = 1) {
+    return this.scrapePage(pageNum, { sort: 'popular' });
+  },
+
+  /**
+   * Search comics on Komiku by keyword.
+   *
+   * @param {string} keyword
+   * @param {number} [pageNum=1]
+   * @returns {Promise<Array>}
+   */
+  async search(keyword, pageNum = 1) {
+    return this.scrapePage(pageNum, { query: keyword });
   }
 };
 
