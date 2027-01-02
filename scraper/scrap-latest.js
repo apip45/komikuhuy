@@ -165,7 +165,7 @@ async function processNewChapters(comicId, chapters, comicParam) {
     for (const chapterData of targetChapters) {
       const hasImages = await ImageService.hasImages(chapterData.id);
       if (!hasImages) {
-        await processChapterImages(chapterData.id, getChapterTarget(chapterData), chapterData.param);
+        await processChapterImages(chapterData.id, getChapterTarget(chapterData), chapterData.param, comicParam);
       }
     }
   }
@@ -178,14 +178,17 @@ async function processNewChapters(comicId, chapters, comicParam) {
 /**
  * Scrape and save images for a chapter
  */
-async function processChapterImages(chapterId, chapterTarget, displayParam = chapterTarget) {
+async function processChapterImages(chapterId, chapterTarget, displayParam = chapterTarget, comicParam = null) {
   if (options.skipImages || options.dryRun) {
     return;
   }
   
   try {
     // Scrape images
-    const chapterData = await ChapterScraper.scrape(chapterTarget);
+    const chapterData = await ChapterScraper.scrape(chapterTarget, {
+      comicParam,
+      chapterParam: displayParam
+    });
     
     if (chapterData.images.length === 0) {
       logger.warn(`No images found for ${displayParam}`);
@@ -299,7 +302,7 @@ async function updateComic(comic) {
             });
             
             if (chResult.insertId && !options.skipImages) {
-              await processChapterImages(chResult.insertId, getChapterTarget(chapter), chapter.param);
+              await processChapterImages(chResult.insertId, getChapterTarget(chapter), chapter.param, result.param || detail.param);
             }
             
             stats.chapters.new++;

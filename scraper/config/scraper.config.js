@@ -15,17 +15,29 @@ require('dotenv').config({ path: path.resolve(__dirname, '../../.env') });
 
 const stripTrailingSlash = (url) => String(url || '').replace(/\/+$/, '');
 
+const DEFAULT_SCRAPER_USER_AGENT = 'Mozilla/5.0 (Linux; Android 16; Pixel 10) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36';
+
+const getConfiguredUserAgent = () => {
+  const envUa = (process.env.SCRAPER_USER_AGENT || '').trim();
+  return envUa || DEFAULT_SCRAPER_USER_AGENT;
+};
+
+const komikuBaseUrl = stripTrailingSlash(process.env.KOMIKU_BASE_URL || 'https://komiku.to');
+
 module.exports = {
-  // Target website base URL
-  baseUrl: 'https://komiku.org',
+  // Target website base URL (Komiku)
+  baseUrl: komikuBaseUrl,
   
   // HTTP request settings
   http: {
     // Request timeout in milliseconds
     timeout: 30000,
     
-    // User agent string to mimic real browser
-    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    // Default fallback User-Agent string
+    defaultUserAgent: DEFAULT_SCRAPER_USER_AGENT,
+    
+    // Active User-Agent (respects SCRAPER_USER_AGENT env override)
+    userAgent: getConfiguredUserAgent(),
     
     // Additional headers
     headers: {
@@ -162,6 +174,15 @@ module.exports = {
     
     // Number of backup log files to keep
     maxBackups: 3
+  },
+
+  // Komiku provider configuration (API-first + SSR fallback)
+  komiku: {
+    name: 'Komiku',
+    baseUrl: komikuBaseUrl,
+    apiBaseUrl: `${komikuBaseUrl}/api`,
+    pageSize: 24,
+    timeout: 30000
   },
 
   // Shinigami provider configuration (API-based)

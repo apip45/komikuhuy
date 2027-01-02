@@ -44,8 +44,9 @@ class CloudflareBlockError extends Error {
  * @returns {string}
  */
 const getNextUserAgent = () => {
-  if (process.env.SCRAPER_USER_AGENT) {
-    return process.env.SCRAPER_USER_AGENT;
+  const envUa = (process.env.SCRAPER_USER_AGENT || '').trim();
+  if (envUa) {
+    return envUa;
   }
 
   const pool = config.shinigami.userAgents || [config.http.userAgent];
@@ -102,8 +103,9 @@ const buildHeaders = (extraHeaders = {}) => {
   const baseUrl = config.shinigami.baseUrl.replace(/\/+$/, '');
   const ctx = getBranchContext();
   const hasExplicitUa = Object.keys(extraHeaders).some(k => k.toLowerCase() === 'user-agent');
+  const envUa = (process.env.SCRAPER_USER_AGENT || '').trim();
   const headers = {
-    'User-Agent': (!hasExplicitUa && ctx && ctx.userAgent) ? ctx.userAgent : getNextUserAgent(),
+    ...(!hasExplicitUa ? { 'User-Agent': envUa || (ctx && ctx.userAgent) || getNextUserAgent() } : {}),
     'Accept': 'application/json, text/plain, */*',
     'Accept-Language': 'en-US,en;q=0.9,id;q=0.8',
     'Origin': baseUrl,

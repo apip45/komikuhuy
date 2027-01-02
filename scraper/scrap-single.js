@@ -332,7 +332,10 @@ async function scrapeSingleComic(comicParam, options = {}) {
           let chapterData = null;
           if (!skipImages) {
             try {
-              chapterData = await ChapterScraper.scrape(chapterTarget);
+              chapterData = await ChapterScraper.scrape(chapterTarget, {
+                comicParam: comicData.param,
+                chapterParam: chapterInfo.param
+              });
 
               if (!chapterData || !chapterData.images || chapterData.images.length === 0) {
                 logger.warn(`    ⚠ No images found for chapter ${chapterInfo.param}`);
