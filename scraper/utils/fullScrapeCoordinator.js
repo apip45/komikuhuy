@@ -269,9 +269,12 @@ const runFullScrapeCoordinator = async ({
   const delayChaptersFn = delays.delayBetweenChapters || defaultDelayBetweenChapters;
   const delayPagesFn = delays.delayBetweenPages || defaultDelayBetweenPages;
 
-  const uaPool = Array.isArray(userAgents) && userAgents.length > 0
-    ? userAgents
-    : (config.shinigami?.userAgents || [config.http.userAgent]);
+  const envUa = (process.env.SCRAPER_USER_AGENT || '').trim();
+  const uaPool = envUa
+    ? [envUa]
+    : (Array.isArray(userAgents) && userAgents.length > 0
+        ? userAgents
+        : (config.shinigami?.userAgents || [config.http.userAgent]));
 
   const branchCount = Math.max(1, parseInt(options.branches, 10) || 1);
   const startPage = Math.max(1, parseInt(options.startPage, 10) || 1);
@@ -563,7 +566,7 @@ const runFullScrapeCoordinator = async ({
     return { comicId: result.id, param: result.param || param, success: Boolean(result.id) };
   };
 
-  const processChapterImages = async (chapterId, chapterTarget, displayParam = chapterTarget) => {
+  const processChapterImages = async (chapterId, chapterTarget, displayParam = chapterTarget, context = {}) => {
     if (options.skipImages || !chapterId) return;
 
     const hasImages = await ImageService.hasImages(chapterId);
@@ -572,7 +575,10 @@ const runFullScrapeCoordinator = async ({
       return;
     }
 
-    const chapterData = await ChapterScraper.scrape(chapterTarget);
+    const chapterData = await ChapterScraper.scrape(chapterTarget, {
+      comicParam: context.comicParam || null,
+      chapterParam: displayParam || null
+    });
     const images = Array.isArray(chapterData?.images) ? chapterData.images : [];
     stats.images.scraped += images.length;
 
@@ -635,7 +641,7 @@ const runFullScrapeCoordinator = async ({
         const chapterKey = `${comicId}:${chapterRow.param || chapterRow.id}`;
 
         try {
-          await processChapterImages(chapterRow.id, target, chapterRow.param);
+          await processChapterImages(chapterRow.id, target, chapterRow.param, { comicParam });
           failedChaptersMap.delete(chapterKey);
         } catch (err) {
           if (isProxyExhaustedError(err)) {
@@ -902,7 +908,9 @@ const runFullScrapeCoordinator = async ({
     const chapterKey = `${item.comicId || item.comicParam || 'c'}:${item.chapterParam || item.chapterId}`;
     try {
       logger.info(`Retrying failed chapter: ${item.chapterParam || item.chapterId}`);
-      await processChapterImages(item.chapterId, item.chapterTarget || item.chapterParam, item.chapterParam);
+      await processChapterImages(item.chapterId, item.chapterTarget || item.chapterParam, item.chapterParam, {
+        comicParam: item.comicParam || null
+      });
       refreshBranchProxyLabel(branchId);
       failedChaptersMap.delete(chapterKey);
       branchStates[String(branchId)].chaptersDone += 1;

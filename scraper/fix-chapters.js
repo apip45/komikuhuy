@@ -186,7 +186,10 @@ async function fixComicChapters(comic) {
           if (!options.skipImages) {
             try {
               const chapterTarget = getChapterTarget(chapter);
-              const chapterData = await provider.ChapterScraper.scrape(chapterTarget);
+              const chapterData = await provider.ChapterScraper.scrape(chapterTarget, {
+                comicParam: param,
+                chapterParam: chapter.param
+              });
               if (chapterData.images && chapterData.images.length > 0) {
                 const imgResult = await ImageService.bulkInsert(result.insertId, chapterData.images);
                 stats.imagesInserted += imgResult.inserted;

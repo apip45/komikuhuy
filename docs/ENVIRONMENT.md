@@ -42,15 +42,16 @@ Salin [.env.example](../.env.example) menjadi `.env` lalu sesuaikan nilainya. **
 |----------|---------|------------|
 | `CACHE_ENABLED` | `true` | Set `false` untuk mematikan 3-tier in-memory cache saat debugging |
 
-## 6. Shinigami Scraper (Opsional)
+## 6. Scraper Sumber (Komiku & Shinigami)
 
 | Variabel | Default | Keterangan |
 |----------|---------|------------|
+| `KOMIKU_BASE_URL` | `https://komiku.to` | Domain utama Komiku v2 (API-first + fallback SSR HTML, mudah diganti bila domain berubah) |
 | `SHINIGAMI_BASE_URL` | `https://s2.shinigami.mx` | Domain web Shinigami (mudah diganti bila domain berubah) |
 | `SHINIGAMI_API_URL` | `https://api.shinigami.io/v1` | Endpoint API internal Shinigami |
 | `SHINIGAMI_IMAGE_BASE_URL` | `https://delivery.shngm.id` | Base URL CDN gambar chapter Shinigami |
 | `CF_CLEARANCE` | *(kosong)* | Cookie opsional untuk melewati challenge Cloudflare |
-| `SCRAPER_USER_AGENT` | *(kosong)* | Override User-Agent default scraper |
+| `SCRAPER_USER_AGENT` | `Mozilla/5.0 (Linux; Android 16; Pixel 10) ... Chrome/159.0.0.0 Mobile Safari/537.36` | User-Agent global untuk semua scraper (Komiku, Shinigami, Full Multi-Branch, dan Proxy Test); jika diisi, selalu diprioritaskan di atas rotasi UA bawaan |
 
 ## 7. Logging (Pino)
 
