@@ -29,6 +29,8 @@ const STATE_FILE = path.join(SCRAPER_DIR, 'state.json');
 const SCRAPER_LOG_FILE = path.join(__dirname, '../logs/scraper-output.log');
 const MAX_BUFFER_LINES = 500;
 const EXIT_CODE_PROXY_HALT = 2;
+const OVERRIDE_JSON_START = '__OVERRIDE_RESULT_JSON_START__';
+const OVERRIDE_JSON_END = '__OVERRIDE_RESULT_JSON_END__';
 
 function cleanupFilesList(files = []) {
   if (!Array.isArray(files)) return;
@@ -51,8 +53,28 @@ const lastOutputByType = {
   latest: { stdout: [], stderr: [], startTime: null, endTime: null, status: 'idle' },
   scheduled: { stdout: [], stderr: [], startTime: null, endTime: null, status: 'idle' },
   'fix-chapters': { stdout: [], stderr: [], startTime: null, endTime: null, status: 'idle' },
-  'single-comic': { stdout: [], stderr: [], startTime: null, endTime: null, status: 'idle' }
+  'single-comic': { stdout: [], stderr: [], startTime: null, endTime: null, status: 'idle' },
+  override: { stdout: [], stderr: [], startTime: null, endTime: null, status: 'idle' },
+  'bulk-override': { stdout: [], stderr: [], startTime: null, endTime: null, status: 'idle' }
 };
+
+function parseOverrideJsonOutput(linesOrText) {
+  const text = Array.isArray(linesOrText)
+    ? linesOrText.join('\n')
+    : String(linesOrText || '');
+  const startIdx = text.lastIndexOf(OVERRIDE_JSON_START);
+  if (startIdx === -1) return null;
+  const contentStart = startIdx + OVERRIDE_JSON_START.length;
+  const endIdx = text.indexOf(OVERRIDE_JSON_END, contentStart);
+  if (endIdx === -1) return null;
+  const jsonStr = text.slice(contentStart, endIdx).trim();
+  if (!jsonStr) return null;
+  try {
+    return JSON.parse(jsonStr);
+  } catch (e) {
+    return null;
+  }
+}
 
 function resolveSource(rawSource, allowAll = false) {
   const normalized = String(rawSource || DEFAULT_SOURCE).trim().toLowerCase();
@@ -338,8 +360,11 @@ const scraperRunnerService = {
   SCRAPER_DIR,
   STATE_FILE,
   SCRAPER_LOG_FILE,
+  OVERRIDE_JSON_START,
+  OVERRIDE_JSON_END,
   resolveSource,
   resolveSourcesList,
+  parseOverrideJsonOutput,
   invalidateScraperCaches,
 
   /**
@@ -466,9 +491,16 @@ const scraperRunnerService = {
         logPrefix: `[${type.toUpperCase()}]`
       });
 
-      if (outcome.ok) {
+      const isPartialOverrideHalt = (
+        (type === 'override' || type === 'bulk-override') &&
+        ['stopped', 'paused_stopped', 'paused_proxy_exhausted', 'timeout'].includes(outcome.status)
+      );
+
+      if (outcome.ok || isPartialOverrideHalt) {
         scraperRunnerService.invalidateScraperCaches(type);
-      } else if (outcome.status === 'paused_proxy_exhausted') {
+      }
+
+      if (outcome.status === 'paused_proxy_exhausted') {
         logger.audit('scraper.halted_proxy_exhausted', {
           type,
           trigger,
@@ -675,6 +707,104 @@ const scraperRunnerService = {
         activeJob = null;
       }
     }
+  },
+
+  /**
+   * Run a short-lived read-only scraper CLI (e.g. dry-run preview) without
+   * acquiring the global activeJob lock or polluting scraper-output.log.
+   */
+  runReadOnlyCommand({ script, args = [], timeoutMs = 45000, killGraceMs = 5000, cleanupFiles = [] } = {}) {
+    return new Promise((resolve) => {
+      const stdout = [];
+      const stderr = [];
+      let settled = false;
+      let timedOut = false;
+      let spawnError = null;
+      let watchdogTimer = null;
+      let killGraceTimer = null;
+
+      const cleanupTimers = () => {
+        if (watchdogTimer) {
+          clearTimeout(watchdogTimer);
+          watchdogTimer = null;
+        }
+        if (killGraceTimer) {
+          clearTimeout(killGraceTimer);
+          killGraceTimer = null;
+        }
+      };
+
+      const finalize = (exitCode) => {
+        if (settled) return;
+        settled = true;
+        cleanupTimers();
+        cleanupFilesList(cleanupFiles);
+
+        let status = 'failed';
+        if (timedOut) {
+          status = 'timeout';
+        } else if (exitCode === EXIT_CODE_PROXY_HALT) {
+          status = 'paused_proxy_exhausted';
+        } else if (!spawnError && exitCode === 0) {
+          status = 'completed';
+        }
+
+        resolve({
+          ok: !timedOut && !spawnError && exitCode === 0,
+          status,
+          exitCode,
+          timedOut,
+          stdout,
+          stderr,
+          parsedJson: parseOverrideJsonOutput(stdout),
+          error: spawnError ? spawnError.message : null
+        });
+      };
+
+      let child;
+      try {
+        child = spawnFn('node', [script, ...args], {
+          cwd: SCRAPER_DIR,
+          env: { ...process.env }
+        });
+      } catch (err) {
+        spawnError = err;
+        return finalize(null);
+      }
+
+      if (timeoutMs > 0) {
+        watchdogTimer = setTimeout(() => {
+          timedOut = true;
+          killGraceTimer = killChildWithGrace(child, killGraceMs);
+        }, timeoutMs);
+        if (typeof watchdogTimer.unref === 'function') {
+          watchdogTimer.unref();
+        }
+      }
+
+      if (child.stdout) {
+        child.stdout.on('data', (data) => {
+          const lines = data.toString().split(/\r?\n/).filter(l => l.trim());
+          if (lines.length > 0) pushLines(stdout, lines);
+        });
+      }
+
+      if (child.stderr) {
+        child.stderr.on('data', (data) => {
+          const lines = data.toString().split(/\r?\n/).filter(l => l.trim());
+          if (lines.length > 0) pushLines(stderr, lines);
+        });
+      }
+
+      child.on('error', (err) => {
+        spawnError = err;
+        finalize(null);
+      });
+
+      child.on('close', (code) => {
+        finalize(code);
+      });
+    });
   },
 
   /**

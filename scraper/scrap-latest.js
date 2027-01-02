@@ -142,12 +142,12 @@ const stats = {
  * Uses syncChapters to find and insert ALL missing chapters (not just new ones)
  * This fixes the issue of skipped chapters in the middle
  */
-async function processNewChapters(comicId, chapters, comicParam) {
+async function processNewChapters(comicId, chapters, comicParam, source = options.source) {
   if (!comicId) return 0;
   
   // Use syncChapters to find and insert ALL missing chapters
   // This handles both new chapters AND previously missed chapters
-  const syncResult = await ChapterService.syncChapters(comicId, chapters);
+  const syncResult = await ChapterService.syncChapters(comicId, chapters, { source });
   
   if (syncResult.missingCount === 0) {
     return 0;
@@ -160,7 +160,7 @@ async function processNewChapters(comicId, chapters, comicParam) {
   if (!options.skipImages && !options.dryRun && syncResult.insertedCount > 0) {
     const targetChapters = Array.isArray(syncResult.insertedChapters) && syncResult.insertedChapters.length > 0
       ? syncResult.insertedChapters
-      : await ChapterService.getByComicId(comicId);
+      : (await ChapterService.getByComicId(comicId)).filter(ch => !ch.source || ch.source === source);
 
     for (const chapterData of targetChapters) {
       const hasImages = await ImageService.hasImages(chapterData.id);
@@ -226,33 +226,39 @@ async function updateComic(comic) {
       return;
     }
 
-    // Get existing comic from database (prefer source + sourceId when available)
-    let existing = null;
-    if (sourceId) {
-      existing = await ComicService.getBySourceId(source, sourceId);
-    }
-    if (!existing && source === 'komiku') {
-      const candidate = await ComicService.getByParam(detail.param);
-      if (candidate && (!candidate.source || candidate.source === source)) {
-        existing = candidate;
-      }
-    }
+    // Get existing comic across providers (komik_source -> source_id -> exact param)
+    const found = await ComicService.findExistingAcrossProviders({
+      source,
+      sourceId,
+      param: detail.param
+    });
     
-    if (existing) {
-      // Comic exists - smart update metadata and check for new chapters
-      const updateResult = await ComicService.smartUpdate(existing, {
-        title: detail.title,
-        thumbnail: detail.thumbnail,
-        description: detail.description,
-        synopsis: detail.synopsis,
-        genres: detail.genres,
-        latestChapter: detail.latestChapter,
-        status: detail.status,
-        author: detail.author,
-        comicType: detail.comicType,
-        source,
-        sourceId
-      });
+    if (found) {
+      const existing = found.comic;
+      // Comic exists - smart update respecting primary vs secondary ownership
+      const updateResult = await ComicService.smartUpdate(
+        existing,
+        {
+          title: detail.title,
+          thumbnail: detail.thumbnail,
+          description: detail.description,
+          synopsis: detail.synopsis,
+          genres: detail.genres,
+          latestChapter: detail.latestChapter,
+          status: detail.status,
+          author: detail.author,
+          comicType: detail.comicType,
+          source,
+          sourceId,
+          url: detail.url || null
+        },
+        {
+          isPrimary: found.isPrimary,
+          source,
+          sourceId,
+          sourceUrl: detail.url || null
+        }
+      );
       
       if (updateResult.updated) {
         stats.comics.updated++;
@@ -263,7 +269,8 @@ async function updateComic(comic) {
       const newChapterCount = await processNewChapters(
         existing.id, 
         detail.chapters, 
-        existing.param
+        existing.param,
+        source
       );
       
       if (newChapterCount > 0) {
@@ -286,7 +293,8 @@ async function updateComic(comic) {
         author: detail.author,
         comicType: detail.comicType || 'Manga',
         source,
-        sourceId
+        sourceId,
+        url: detail.url || null
       });
       
       if (result.insertId) {
@@ -297,6 +305,8 @@ async function updateComic(comic) {
               comicId: result.insertId,
               param: chapter.param,
               sourceId: chapter.sourceId || null,
+              source,
+              number: chapter.number ?? chapter.chapterNumber ?? chapter.chapter_number ?? null,
               label: chapter.label,
               releaseDate: chapter.releaseDate
             });

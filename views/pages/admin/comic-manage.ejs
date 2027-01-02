@@ -1,0 +1,781 @@
+<%# Admin Single Comic Manage, Source Linking & Override Page (Cobalt Glass) %>
+<%
+  const safeComic = (typeof comic !== 'undefined' && comic) ? comic : { id: 0, param: '', title: 'Komik', source: 'komiku', genres: [] };
+  const safeSources = (typeof sources !== 'undefined' && Array.isArray(sources)) ? sources : [];
+  const safeChapterCount = typeof chapterCount !== 'undefined' ? Number(chapterCount || 0) : 0;
+  const safeProxy = (typeof proxyConfig !== 'undefined' && proxyConfig) ? proxyConfig : null;
+  const safeStatus = (typeof scraperStatus !== 'undefined' && scraperStatus) ? scraperStatus : { running: false, activeJob: null };
+  const primarySource = String(safeComic.source || 'komiku').toLowerCase();
+  const oppositeSource = primarySource === 'komiku' ? 'shinigami' : 'komiku';
+  const proxySummaryText = safeProxy && safeProxy.enabled
+    ? ('Proxy ON (' + (safeProxy.assignmentMode || 'per_branch') + ')')
+    : 'Proxy OFF (Direct)';
+  const genresText = Array.isArray(safeComic.genres) ? safeComic.genres.join(', ') : '';
+%>
+
+<div class="space-y-6">
+  <!-- Breadcrumb & Header Card -->
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <a href="/admin/comics" class="btn-glass h-9 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5">
+      ← Kembali ke Daftar Komik
+    </a>
+    <a href="/comics/<%= encodeURIComponent(safeComic.param) %>" target="_blank" rel="noopener noreferrer" class="btn-glass h-9 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5">
+      Lihat di Situs ↗
+    </a>
+  </div>
+
+  <div class="surface-card rounded-2xl p-5 flex flex-col sm:flex-row gap-5">
+    <div class="w-24 h-32 rounded-xl overflow-hidden bg-subtle border border-subtle flex-shrink-0">
+      <img
+        id="header-thumb"
+        src="<%= safeComic.thumbnail || '' %>"
+        alt="<%= safeComic.title %>"
+        referrerpolicy="no-referrer"
+        class="w-full h-full object-cover <%= safeComic.thumbnail ? '' : 'hidden' %>"
+      >
+      <div id="header-thumb-fallback" class="w-full h-full flex items-center justify-center text-xs text-muted <%= safeComic.thumbnail ? 'hidden' : '' %>">No Cover</div>
+    </div>
+
+    <div class="min-w-0 flex-1 space-y-2">
+      <div class="flex flex-wrap items-center gap-2">
+        <span id="header-primary-source" class="px-2.5 py-0.5 text-xs font-semibold rounded-full border <%= primarySource === 'shinigami' ? 'bg-purple-500/15 text-purple-600 dark:text-purple-300 border-purple-500/30' : 'bg-sky-500/15 text-sky-600 dark:text-sky-300 border-sky-500/30' %>">
+          Primary: <%= primarySource %>
+        </span>
+        <span class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-subtle text-secondary">ID #<%= safeComic.id %></span>
+        <span class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-subtle text-secondary"><%= safeChapterCount.toLocaleString('id-ID') %> Chapter</span>
+      </div>
+
+      <h2 id="header-title" class="font-display text-2xl font-extrabold text-primary break-words"><%= safeComic.title %></h2>
+      <p class="font-mono text-xs text-muted break-all">slug: <%= safeComic.param %> &middot; source_id: <%= safeComic.source_id || '-' %></p>
+      <p class="text-xs text-secondary">
+        Terakhir scrape: <%= safeComic.last_scraped ? new Date(safeComic.last_scraped).toLocaleString('id-ID') : '-' %>
+        &middot; Chapter terbaru: <strong id="header-latest-ch" class="text-primary"><%= safeComic.latest_chapter || '-' %></strong>
+      </p>
+    </div>
+  </div>
+
+  <!-- Main Grid -->
+  <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+    <!-- Card 1: Manual Edit Metadata & Thumbnail -->
+    <section class="surface-card rounded-2xl p-5 space-y-4">
+      <div>
+        <h3 class="font-display text-lg font-bold text-primary">Edit Manual Metadata &amp; Thumbnail</h3>
+        <p class="text-xs text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded-xl px-3 py-2 mt-2">
+          ID, slug (<code class="font-mono">param</code>), primary source, dan <code class="font-mono">source_id</code> dikunci agar bookmark, riwayat baca, dan read chapters di MongoDB tetap aman.
+        </p>
+      </div>
+
+      <form id="manual-edit-form" class="space-y-3.5">
+        <div>
+          <label for="edit-title" class="block text-xs font-semibold text-secondary mb-1">Judul</label>
+          <input id="edit-title" type="text" required value="<%= safeComic.title || '' %>" class="input-glass w-full h-10 px-3 rounded-xl text-sm">
+        </div>
+
+        <div class="flex gap-3 items-start">
+          <div class="flex-1 min-w-0">
+            <label for="edit-thumbnail" class="block text-xs font-semibold text-secondary mb-1">URL Thumbnail (http/https)</label>
+            <input id="edit-thumbnail" type="url" value="<%= safeComic.thumbnail || '' %>" placeholder="https://..." class="input-glass w-full h-10 px-3 rounded-xl text-sm">
+          </div>
+          <div class="w-12 h-16 rounded-lg overflow-hidden bg-subtle border border-subtle flex-shrink-0 mt-5">
+            <img id="edit-thumb-preview" src="<%= safeComic.thumbnail || '' %>" alt="" referrerpolicy="no-referrer" class="w-full h-full object-cover <%= safeComic.thumbnail ? '' : 'hidden' %>">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="edit-status" class="block text-xs font-semibold text-secondary mb-1">Status</label>
+            <select id="edit-status" class="input-glass w-full h-10 px-3 rounded-xl text-sm">
+              <% ['Ongoing', 'Completed', 'Hiatus', 'Dropped'].forEach(function (st) { %>
+                <option value="<%= st %>" <%= safeComic.status === st ? 'selected' : '' %>><%= st %></option>
+              <% }); %>
+            </select>
+          </div>
+          <div>
+            <label for="edit-comic-type" class="block text-xs font-semibold text-secondary mb-1">Tipe Komik</label>
+            <select id="edit-comic-type" class="input-glass w-full h-10 px-3 rounded-xl text-sm">
+              <% ['Manga', 'Manhwa', 'Manhua', 'Webtoon', 'Other'].forEach(function (tp) { %>
+                <option value="<%= tp %>" <%= safeComic.comic_type === tp ? 'selected' : '' %>><%= tp %></option>
+              <% }); %>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="edit-author" class="block text-xs font-semibold text-secondary mb-1">Author</label>
+            <input id="edit-author" type="text" value="<%= safeComic.author || '' %>" class="input-glass w-full h-10 px-3 rounded-xl text-sm">
+          </div>
+          <div>
+            <label for="edit-latest-chapter" class="block text-xs font-semibold text-secondary mb-1">Chapter Terbaru (Label)</label>
+            <input id="edit-latest-chapter" type="text" value="<%= safeComic.latest_chapter || '' %>" class="input-glass w-full h-10 px-3 rounded-xl text-sm">
+          </div>
+        </div>
+
+        <div>
+          <label for="edit-genres" class="block text-xs font-semibold text-secondary mb-1">Genre (pisahkan dengan koma)</label>
+          <input id="edit-genres" type="text" value="<%= genresText %>" placeholder="Action, Adventure, Fantasy" class="input-glass w-full h-10 px-3 rounded-xl text-sm">
+        </div>
+
+        <div>
+          <label for="edit-description" class="block text-xs font-semibold text-secondary mb-1">Deskripsi Singkat</label>
+          <textarea id="edit-description" rows="2" class="input-glass w-full p-3 rounded-xl text-sm"><%= safeComic.description || '' %></textarea>
+        </div>
+
+        <div>
+          <label for="edit-synopsis" class="block text-xs font-semibold text-secondary mb-1">Sinopsis Lengkap</label>
+          <textarea id="edit-synopsis" rows="4" class="input-glass w-full p-3 rounded-xl text-sm"><%= safeComic.synopsis || '' %></textarea>
+        </div>
+
+        <div class="flex justify-end pt-1">
+          <button type="submit" id="btn-save-edit" class="btn-primary h-10 px-5 rounded-xl text-sm font-semibold">Simpan Perubahan</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Card 2: Linked Providers (komik_source) -->
+    <section class="surface-card rounded-2xl p-5 space-y-4">
+      <div>
+        <h3 class="font-display text-lg font-bold text-primary">Provider Terhubung (<code class="font-mono text-sm">komik_source</code>)</h3>
+        <p class="text-xs text-secondary mt-1">Tautkan slug/UUID dari provider lain secara manual bila judul memiliki slug berbeda antar situs.</p>
+      </div>
+
+      <div id="sources-list" class="space-y-2.5">
+        <% if (safeSources.length === 0) { %>
+          <p class="text-xs text-muted p-3 rounded-xl bg-subtle">Belum ada mapping di <code class="font-mono">komik_source</code> (tambahkan di bawah atau jalankan migrasi 005).</p>
+        <% } %>
+        <% safeSources.forEach(function (s) { %>
+          <div class="rounded-xl bg-subtle border border-subtle p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="px-2 py-0.5 text-[11px] font-semibold rounded-full <%= s.source === 'shinigami' ? 'bg-purple-500/15 text-purple-600 dark:text-purple-300' : 'bg-sky-500/15 text-sky-600 dark:text-sky-300' %>"><%= s.source %></span>
+                <span class="text-[11px] font-semibold <%= s.is_primary ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted' %>"><%= s.is_primary ? 'Primary' : 'Secondary' %></span>
+              </div>
+              <p class="font-mono text-xs text-primary break-all mt-1"><%= s.source_id %></p>
+              <% if (s.source_url && /^https?:\/\//i.test(s.source_url)) { %>
+                <a href="<%= s.source_url %>" target="_blank" rel="noopener noreferrer" class="text-[11px] text-accent hover:underline break-all"><%= s.source_url %></a>
+              <% } %>
+            </div>
+            <% if (!s.is_primary) { %>
+              <button type="button" data-unlink-source="<%= s.source %>" class="btn-unlink h-8 px-3 rounded-lg text-xs font-semibold border border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-500/20 self-start sm:self-center">Unlink</button>
+            <% } %>
+          </div>
+        <% }); %>
+      </div>
+
+      <form id="link-source-form" class="pt-3 border-t border-subtle space-y-3">
+        <h4 class="text-xs font-semibold text-primary uppercase tracking-wider">Tautkan Provider Baru / Perbarui Link</h4>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label for="link-source" class="block text-xs font-semibold text-secondary mb-1">Provider</label>
+            <select id="link-source" class="input-glass w-full h-10 px-3 rounded-xl text-sm">
+              <option value="komiku" <%= oppositeSource === 'komiku' ? 'selected' : '' %>>Komiku</option>
+              <option value="shinigami" <%= oppositeSource === 'shinigami' ? 'selected' : '' %>>Shinigami</option>
+            </select>
+          </div>
+          <div class="sm:col-span-2">
+            <label for="link-source-id" class="block text-xs font-semibold text-secondary mb-1">Source ID / Slug Target</label>
+            <input id="link-source-id" type="text" required placeholder="Slug Komiku (cth: solo-leveling) atau UUID Shinigami" class="input-glass w-full h-10 px-3 rounded-xl text-sm font-mono">
+          </div>
+        </div>
+        <div>
+          <label for="link-source-url" class="block text-xs font-semibold text-secondary mb-1">URL Kanonikal (opsional)</label>
+          <input id="link-source-url" type="url" placeholder="https://..." class="input-glass w-full h-10 px-3 rounded-xl text-sm">
+        </div>
+        <div class="flex justify-end">
+          <button type="submit" class="btn-primary h-9 px-4 rounded-xl text-xs font-semibold">Simpan Link Provider</button>
+        </div>
+      </form>
+    </section>
+  </div>
+
+  <!-- Card 3: Single-Comic Override / Recovery -->
+  <section id="override-section" class="surface-card rounded-2xl p-5 space-y-5">
+    <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+      <div>
+        <h3 class="font-display text-lg font-bold text-primary">Override / Recovery (1 Judul)</h3>
+        <p class="text-xs text-secondary mt-0.5">Ganti field atau chapter bermasalah secara <strong class="text-primary">in-place</strong> (Scrape-Before-Delete) tanpa menghapus ID chapter.</p>
+      </div>
+      <div class="inline-flex p-1 rounded-xl bg-subtle border border-subtle self-start">
+        <button type="button" data-ov-mode="selective" class="ov-mode-btn px-3.5 h-8 rounded-lg text-xs font-semibold bg-[var(--bg-surface)] text-primary shadow-sm">Selective Override</button>
+        <button type="button" data-ov-mode="full-replace" class="ov-mode-btn px-3.5 h-8 rounded-lg text-xs font-semibold text-secondary hover:text-primary">Full Replace (A → B)</button>
+      </div>
+    </div>
+
+    <div id="ov-full-banner" class="hidden rounded-xl bg-red-500/10 border border-red-500/25 px-4 py-3 text-xs text-red-600 dark:text-red-300">
+      <strong>Mode Full Replace:</strong> thumbnail, seluruh metadata, serta semua chapter &amp; gambar akan diganti in-place dari provider tujuan, lalu primary source dipindahkan. Chapter lama yang tidak ada di provider tujuan tetap dipertahankan.
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+      <div>
+        <label for="ov-source" class="block text-xs font-semibold text-secondary mb-1">Provider Sumber Override</label>
+        <select id="ov-source" class="input-glass w-full h-10 px-3 rounded-xl text-sm">
+          <option value="komiku" <%= oppositeSource === 'komiku' ? 'selected' : '' %>>Komiku</option>
+          <option value="shinigami" <%= oppositeSource === 'shinigami' ? 'selected' : '' %>>Shinigami</option>
+        </select>
+      </div>
+      <div>
+        <label for="ov-source-id" class="block text-xs font-semibold text-secondary mb-1">Explicit Source ID (opsional)</label>
+        <input id="ov-source-id" type="text" placeholder="Kosongkan untuk auto lookup" class="input-glass w-full h-10 px-3 rounded-xl text-sm font-mono">
+      </div>
+      <div>
+        <label for="ov-proxy-mode" class="block text-xs font-semibold text-secondary mb-1">Mode Proxy</label>
+        <select id="ov-proxy-mode" class="input-glass w-full h-10 px-3 rounded-xl text-sm">
+          <option value="">Ikuti Pengaturan (<%= proxySummaryText %>)</option>
+          <option value="off">Direct / Proxy OFF</option>
+        </select>
+      </div>
+    </div>
+
+    <div id="ov-selective-box" class="space-y-4 p-4 rounded-xl bg-subtle border border-subtle">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <p class="text-xs font-semibold text-primary">Field yang Akan Di-override</p>
+        <div class="flex gap-2">
+          <button type="button" id="btn-ov-thumb-only" class="btn-glass h-7 px-2.5 rounded-lg text-[11px]">Thumbnail Saja</button>
+          <button type="button" id="btn-ov-all-meta" class="btn-glass h-7 px-2.5 rounded-lg text-[11px]">Pilih Semua Metadata</button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs text-secondary">
+        <% ['thumbnail','title','description','synopsis','genres','status','author','comic_type'].forEach(function (f) { %>
+          <label class="inline-flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" class="ov-field-cb rounded border-subtle accent-sky-500" value="<%= f %>">
+            <span><%= f %></span>
+          </label>
+        <% }); %>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 border-t border-subtle">
+        <div>
+          <label for="ov-chapters-scope" class="block text-xs font-semibold text-secondary mb-1">Cakupan Chapter</label>
+          <select id="ov-chapters-scope" class="input-glass w-full h-10 px-3 rounded-xl text-sm">
+            <option value="none">Tidak Ubah Chapter</option>
+            <option value="missing">Insert Chapter Hilang Saja</option>
+            <option value="selected">Chapter Tertentu (Pilih)</option>
+            <option value="all">Semua Chapter</option>
+          </select>
+        </div>
+        <div class="md:col-span-2">
+          <label for="ov-chapter-list" class="block text-xs font-semibold text-secondary mb-1">Daftar Chapter (untuk cakupan "selected")</label>
+          <div class="flex gap-2">
+            <input id="ov-chapter-list" type="text" placeholder="Contoh: 1, 5, 10-15, 18.5" class="input-glass flex-1 h-10 px-3 rounded-xl text-sm font-mono">
+            <button type="button" id="btn-ov-clear-ch" class="btn-glass h-10 px-3 rounded-xl text-xs">Bersihkan</button>
+          </div>
+        </div>
+      </div>
+
+      <label class="inline-flex items-center gap-2 text-xs text-secondary cursor-pointer">
+        <input id="ov-switch-primary" type="checkbox" class="rounded border-subtle accent-sky-500">
+        <span>Pindahkan primary provider (<code class="font-mono">komik.source</code>) ke provider target</span>
+      </label>
+    </div>
+
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <label class="inline-flex items-center gap-2 text-xs text-secondary cursor-pointer">
+        <input id="ov-skip-images" type="checkbox" class="rounded border-subtle accent-sky-500">
+        <span>Skip Images (tidak mengambil/mengganti gambar chapter)</span>
+      </label>
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button" id="btn-ov-preview" class="btn-glass h-10 px-4 rounded-xl text-sm font-semibold">Preview Diff (Dry Run)</button>
+        <button type="button" id="btn-ov-execute" class="btn-primary h-10 px-5 rounded-xl text-sm font-semibold">Jalankan Override</button>
+      </div>
+    </div>
+
+    <!-- Preview Diff Panel -->
+    <div id="ov-preview-panel" class="hidden rounded-2xl border border-subtle bg-subtle p-4 space-y-3"></div>
+
+    <!-- Live Console Panel -->
+    <div id="ov-console-panel" class="hidden space-y-2.5 pt-2 border-t border-subtle">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span id="ov-job-dot" class="w-2.5 h-2.5 rounded-full bg-amber-500 pulse-dot"></span>
+          <span id="ov-job-status" class="text-xs font-semibold text-primary">Override sedang berjalan...</span>
+        </div>
+        <button type="button" id="btn-ov-stop" class="h-8 px-3 rounded-lg text-xs font-semibold border border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-500/20">Stop Job</button>
+      </div>
+      <pre id="ov-console-output" class="min-h-[160px] max-h-[340px] overflow-auto rounded-xl bg-slate-950 text-slate-200 border border-slate-800 p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap"></pre>
+    </div>
+  </section>
+
+  <!-- Card 4: Chapter List -->
+  <section class="surface-card rounded-2xl overflow-hidden">
+    <div class="p-5 border-b border-subtle flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div>
+        <h3 class="font-display text-lg font-bold text-primary">Daftar Chapter</h3>
+        <p class="text-xs text-secondary mt-0.5">Klik <strong class="text-primary">+ Override</strong> untuk memasukkan chapter ke daftar Override Tertentu.</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <select id="ch-filter-source" class="input-glass h-9 px-3 rounded-xl text-xs">
+          <option value="">Semua Provider</option>
+          <option value="komiku">Komiku</option>
+          <option value="shinigami">Shinigami</option>
+        </select>
+        <button type="button" id="btn-ch-refresh" class="btn-glass h-9 px-3 rounded-xl text-xs">Refresh</button>
+      </div>
+    </div>
+
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead class="bg-subtle border-b border-subtle">
+          <tr>
+            <th class="px-5 py-3 text-left text-xs font-semibold text-secondary uppercase tracking-wider">ID</th>
+            <th class="px-5 py-3 text-left text-xs font-semibold text-secondary uppercase tracking-wider">Chapter</th>
+            <th class="px-5 py-3 text-left text-xs font-semibold text-secondary uppercase tracking-wider">Slug</th>
+            <th class="px-5 py-3 text-left text-xs font-semibold text-secondary uppercase tracking-wider">Provider</th>
+            <th class="px-5 py-3 text-right text-xs font-semibold text-secondary uppercase tracking-wider">Gambar</th>
+            <th class="px-5 py-3 text-right text-xs font-semibold text-secondary uppercase tracking-wider">Aksi</th>
+          </tr>
+        </thead>
+        <tbody id="chapters-table-body" class="divide-y divide-[var(--border-subtle)]">
+          <tr><td colspan="6" class="px-5 py-10 text-center text-muted">Memuat daftar chapter...</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="px-5 py-3.5 border-t border-subtle flex items-center justify-between text-xs text-secondary">
+      <span id="ch-page-info">Halaman 1 / 1</span>
+      <div class="flex items-center gap-2">
+        <button type="button" id="btn-ch-prev" class="btn-glass h-8 px-3 rounded-lg text-xs disabled:opacity-50" disabled>← Sebelumnya</button>
+        <button type="button" id="btn-ch-next" class="btn-glass h-8 px-3 rounded-lg text-xs disabled:opacity-50" disabled>Berikutnya →</button>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+  (function () {
+    const COMIC_PARAM = <%- JSON.stringify(safeComic.param).replace(/</g, '\\u003c') %>;
+    const API_BASE = '/api/admin/comics/' + encodeURIComponent(COMIC_PARAM);
+    let ovMode = 'selective';
+    let chPage = 1;
+    let chTotalPages = 1;
+    let pollTimer = null;
+
+    function escapeHtml(val) {
+      return String(val == null ? '' : val)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function isSafeHttpUrl(url) {
+      if (typeof url !== 'string' || !url.trim()) return false;
+      try {
+        const parsed = new URL(url.trim());
+        return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+      } catch (e) {
+        return false;
+      }
+    }
+
+    async function fetchJson(url, opts) {
+      const res = await fetch(url, Object.assign({
+        headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' }
+      }, opts || {}));
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg = payload.message || payload.error || ('HTTP ' + res.status);
+        throw new Error(msg);
+      }
+      return payload;
+    }
+
+    function setOverrideMode(mode) {
+      ovMode = mode === 'full-replace' ? 'full-replace' : 'selective';
+      const isFull = ovMode === 'full-replace';
+      document.getElementById('ov-selective-box').classList.toggle('hidden', isFull);
+      document.getElementById('ov-full-banner').classList.toggle('hidden', !isFull);
+      document.querySelectorAll('.ov-mode-btn').forEach(function (btn) {
+        const active = btn.dataset.ovMode === ovMode;
+        btn.classList.toggle('bg-[var(--bg-surface)]', active);
+        btn.classList.toggle('text-primary', active);
+        btn.classList.toggle('shadow-sm', active);
+        btn.classList.toggle('text-secondary', !active);
+      });
+    }
+
+    function renderSourcesList(sources) {
+      const box = document.getElementById('sources-list');
+      if (!Array.isArray(sources) || sources.length === 0) {
+        box.innerHTML = '<p class="text-xs text-muted p-3 rounded-xl bg-subtle">Belum ada mapping di <code class="font-mono">komik_source</code>.</p>';
+        return;
+      }
+      box.innerHTML = sources.map(function (s) {
+        const badgeCls = s.source === 'shinigami'
+          ? 'bg-purple-500/15 text-purple-600 dark:text-purple-300'
+          : 'bg-sky-500/15 text-sky-600 dark:text-sky-300';
+        const urlHtml = isSafeHttpUrl(s.source_url)
+          ? '<a href="' + escapeHtml(s.source_url) + '" target="_blank" rel="noopener noreferrer" class="text-[11px] text-accent hover:underline break-all">' + escapeHtml(s.source_url) + '</a>'
+          : '';
+        const unlinkHtml = s.is_primary
+          ? ''
+          : '<button type="button" data-unlink-source="' + escapeHtml(s.source) + '" class="btn-unlink h-8 px-3 rounded-lg text-xs font-semibold border border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-500/20 self-start sm:self-center">Unlink</button>';
+
+        return '<div class="rounded-xl bg-subtle border border-subtle p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">' +
+          '<div class="min-w-0">' +
+            '<div class="flex items-center gap-2">' +
+              '<span class="px-2 py-0.5 text-[11px] font-semibold rounded-full ' + badgeCls + '">' + escapeHtml(s.source) + '</span>' +
+              '<span class="text-[11px] font-semibold ' + (s.is_primary ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted') + '">' + (s.is_primary ? 'Primary' : 'Secondary') + '</span>' +
+            '</div>' +
+            '<p class="font-mono text-xs text-primary break-all mt-1">' + escapeHtml(s.source_id) + '</p>' +
+            urlHtml +
+          '</div>' +
+          unlinkHtml +
+        '</div>';
+      }).join('');
+    }
+
+    async function loadComicAndChapters(page) {
+      chPage = Math.max(1, page || 1);
+      const tbody = document.getElementById('chapters-table-body');
+      const src = document.getElementById('ch-filter-source').value;
+      const qs = new URLSearchParams({ chapterPage: String(chPage), chapterLimit: '50' });
+      if (src) qs.set('chapterSource', src);
+
+      try {
+        const res = await fetchJson(API_BASE + '?' + qs.toString());
+        const data = res.data || {};
+        if (data.comic) {
+          document.getElementById('header-title').textContent = data.comic.title || COMIC_PARAM;
+          document.getElementById('header-latest-ch').textContent = data.comic.latest_chapter || '-';
+          const primEl = document.getElementById('header-primary-source');
+          const pSrc = String(data.comic.source || 'komiku').toLowerCase();
+          primEl.textContent = 'Primary: ' + pSrc;
+          if (isSafeHttpUrl(data.comic.thumbnail)) {
+            const hImg = document.getElementById('header-thumb');
+            hImg.src = data.comic.thumbnail;
+            hImg.classList.remove('hidden');
+            document.getElementById('header-thumb-fallback').classList.add('hidden');
+          }
+        }
+        if (Array.isArray(data.sources)) {
+          renderSourcesList(data.sources);
+        }
+
+        const chapters = Array.isArray(data.chapters) ? data.chapters : [];
+        const pg = data.chaptersPagination || { page: 1, totalPages: 1, total: 0 };
+        chTotalPages = pg.totalPages || 1;
+        document.getElementById('ch-page-info').textContent = 'Halaman ' + pg.page + ' / ' + chTotalPages + ' (' + pg.total + ' chapter)';
+        document.getElementById('btn-ch-prev').disabled = pg.page <= 1;
+        document.getElementById('btn-ch-next').disabled = pg.page >= chTotalPages;
+
+        if (chapters.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="6" class="px-5 py-10 text-center text-muted">Tidak ada chapter ditemukan.</td></tr>';
+          return;
+        }
+
+        tbody.innerHTML = chapters.map(function (ch) {
+          const imgCount = Number(ch.image_count || 0);
+          const chToken = (ch.chapter_number !== null && ch.chapter_number !== undefined && ch.chapter_number !== '')
+            ? String(Number(ch.chapter_number))
+            : String(ch.param || '');
+          const srcLabel = ch.source || '-';
+          const srcCls = srcLabel === 'shinigami'
+            ? 'bg-purple-500/15 text-purple-600 dark:text-purple-300'
+            : (srcLabel === 'komiku' ? 'bg-sky-500/15 text-sky-600 dark:text-sky-300' : 'bg-subtle text-muted');
+
+          return '<tr class="hover:bg-subtle/60 transition-colors">' +
+            '<td class="px-5 py-2.5 font-mono text-xs text-muted">#' + Number(ch.id) + '</td>' +
+            '<td class="px-5 py-2.5 font-semibold text-primary">' + escapeHtml(ch.chapter_label || ch.param) + '</td>' +
+            '<td class="px-5 py-2.5 font-mono text-xs text-muted">' + escapeHtml(ch.param) + '</td>' +
+            '<td class="px-5 py-2.5"><span class="px-2 py-0.5 text-[11px] font-semibold rounded-full ' + srcCls + '">' + escapeHtml(srcLabel) + '</span></td>' +
+            '<td class="px-5 py-2.5 text-right font-semibold tabular-nums ' + (imgCount === 0 ? 'text-red-500 dark:text-red-400' : 'text-primary') + '">' + imgCount + '</td>' +
+            '<td class="px-5 py-2.5 text-right">' +
+              '<button type="button" data-pick-ch="' + escapeHtml(chToken) + '" class="btn-pick-ch btn-glass h-7 px-2.5 rounded-lg text-[11px] font-semibold">+ Override</button>' +
+            '</td>' +
+          '</tr>';
+        }).join('');
+      } catch (err) {
+        tbody.innerHTML = '<tr><td colspan="6" class="px-5 py-10 text-center text-red-500">' + escapeHtml(err.message) + '</td></tr>';
+      }
+    }
+
+    function collectOverridePayload() {
+      const source = document.getElementById('ov-source').value;
+      const sourceId = document.getElementById('ov-source-id').value.trim();
+      const proxyMode = document.getElementById('ov-proxy-mode').value;
+      const skipImages = document.getElementById('ov-skip-images').checked;
+      const payload = { source, mode: ovMode, skipImages };
+      if (sourceId) payload.sourceId = sourceId;
+      if (proxyMode) payload.proxyMode = proxyMode;
+      if (ovMode === 'selective') {
+        payload.fields = Array.from(document.querySelectorAll('.ov-field-cb:checked')).map(function (cb) { return cb.value; });
+        payload.chaptersScope = document.getElementById('ov-chapters-scope').value;
+        payload.chapterList = document.getElementById('ov-chapter-list').value.trim();
+        payload.switchPrimary = document.getElementById('ov-switch-primary').checked;
+      } else {
+        payload.switchPrimary = true;
+      }
+      return payload;
+    }
+
+    function renderPreview(preview) {
+      const panel = document.getElementById('ov-preview-panel');
+      panel.classList.remove('hidden');
+
+      if (!preview || preview.status === 'unmatched') {
+        panel.innerHTML = '<div class="text-xs text-amber-600 dark:text-amber-300 space-y-1">' +
+          '<p class="font-bold">Tidak Cocok (Unmatched)</p>' +
+          '<p>' + escapeHtml((preview && preview.reason) || 'Komik tidak ditemukan dengan exact slug di provider target.') + '</p>' +
+          '<p>Gunakan kartu <strong>Provider Terhubung</strong> di atas untuk menautkan slug/UUID secara manual, lalu preview ulang.</p>' +
+        '</div>';
+        return;
+      }
+
+      const ch = preview.chapters || {};
+      const diffs = (preview.fields && preview.fields.diffs) ? preview.fields.diffs : {};
+      const changedKeys = Object.keys(diffs);
+
+      let diffRows = changedKeys.length === 0
+        ? '<tr><td colspan="3" class="px-3 py-2 text-muted">Tidak ada perubahan field metadata.</td></tr>'
+        : changedKeys.map(function (k) {
+            const d = diffs[k];
+            const fromTxt = Array.isArray(d.from) ? d.from.join(', ') : String(d.from == null ? '-' : d.from);
+            const toTxt = Array.isArray(d.to) ? d.to.join(', ') : String(d.to == null ? '-' : d.to);
+            return '<tr>' +
+              '<td class="px-3 py-2 font-mono font-semibold text-primary whitespace-nowrap">' + escapeHtml(k) + '</td>' +
+              '<td class="px-3 py-2 text-secondary max-w-[220px] truncate">' + escapeHtml(fromTxt) + '</td>' +
+              '<td class="px-3 py-2 text-emerald-600 dark:text-emerald-400 max-w-[260px] truncate">' + escapeHtml(toTxt) + '</td>' +
+            '</tr>';
+          }).join('');
+
+      panel.innerHTML = '<div class="flex flex-wrap items-center justify-between gap-2">' +
+          '<p class="text-xs font-bold text-primary">Hasil Preview (Dry Run) — cocok via <code class="font-mono">' + escapeHtml(preview.target && preview.target.resolvedBy) + '</code></p>' +
+          '<span class="font-mono text-[11px] text-muted">' + escapeHtml(preview.target && preview.target.sourceId) + '</span>' +
+        '</div>' +
+        '<div class="grid grid-cols-3 gap-2.5 text-center">' +
+          '<div class="rounded-xl bg-[var(--bg-surface)] border border-subtle p-2.5"><p class="font-display text-lg font-extrabold text-accent tabular-nums">' + Number(ch.toReplaceCount || 0) + '</p><p class="text-[11px] text-muted">Replace In-Place</p></div>' +
+          '<div class="rounded-xl bg-[var(--bg-surface)] border border-subtle p-2.5"><p class="font-display text-lg font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums">' + Number(ch.toInsertCount || 0) + '</p><p class="text-[11px] text-muted">Insert Missing</p></div>' +
+          '<div class="rounded-xl bg-[var(--bg-surface)] border border-subtle p-2.5"><p class="font-display text-lg font-extrabold text-secondary tabular-nums">' + Number(ch.preservedOldOnlyCount || 0) + '</p><p class="text-[11px] text-muted">Old-Only Dipertahankan</p></div>' +
+        '</div>' +
+        '<div class="overflow-x-auto rounded-xl border border-subtle bg-[var(--bg-surface)]">' +
+          '<table class="w-full text-xs"><thead class="bg-subtle border-b border-subtle"><tr>' +
+            '<th class="px-3 py-2 text-left text-secondary">Field</th><th class="px-3 py-2 text-left text-secondary">Sebelum</th><th class="px-3 py-2 text-left text-secondary">Sesudah</th>' +
+          '</tr></thead><tbody class="divide-y divide-[var(--border-subtle)]">' + diffRows + '</tbody></table>' +
+        '</div>';
+    }
+
+    function startPollingConsole() {
+      const panel = document.getElementById('ov-console-panel');
+      const dot = document.getElementById('ov-job-dot');
+      const statusText = document.getElementById('ov-job-status');
+      const outPre = document.getElementById('ov-console-output');
+      const stopBtn = document.getElementById('btn-ov-stop');
+
+      panel.classList.remove('hidden');
+      stopBtn.disabled = false;
+      dot.classList.add('bg-amber-500', 'pulse-dot');
+      dot.classList.remove('bg-emerald-500');
+      statusText.textContent = 'Override sedang berjalan...';
+
+      if (pollTimer) clearInterval(pollTimer);
+      pollTimer = setInterval(async function () {
+        try {
+          const [stRes, outRes] = await Promise.all([
+            fetch('/api/admin/scraper/status', { headers: { 'Accept': 'application/json' } }),
+            fetch('/api/admin/scraper/output', { headers: { 'Accept': 'application/json' } })
+          ]);
+          const stJson = await stRes.json().catch(() => ({}));
+          const outJson = await outRes.json().catch(() => ({}));
+          const lines = (outJson.data && Array.isArray(outJson.data.output))
+            ? outJson.data.output
+            : (Array.isArray(outJson.output) ? outJson.output : []);
+          if (lines.length > 0) {
+            outPre.textContent = lines.join('\n');
+            outPre.scrollTop = outPre.scrollHeight;
+          }
+
+          const running = Boolean(stJson.data && stJson.data.running);
+          if (!running) {
+            clearInterval(pollTimer);
+            pollTimer = null;
+            dot.classList.remove('bg-amber-500', 'pulse-dot');
+            dot.classList.add('bg-emerald-500');
+            stopBtn.disabled = true;
+            statusText.textContent = 'Job selesai. Memuat ulang data komik...';
+            showToast('Job override selesai.', 'success');
+            loadComicAndChapters(1);
+          }
+        } catch (e) {
+          // Ignore transient poll error
+        }
+      }, 2500);
+    }
+
+    // Bind manual edit form
+    document.getElementById('edit-thumbnail').addEventListener('input', function (e) {
+      const prev = document.getElementById('edit-thumb-preview');
+      if (isSafeHttpUrl(e.target.value)) {
+        prev.src = e.target.value.trim();
+        prev.classList.remove('hidden');
+      } else {
+        prev.classList.add('hidden');
+      }
+    });
+
+    document.getElementById('manual-edit-form').addEventListener('submit', async function (e) {
+      e.preventDefault();
+      const btn = document.getElementById('btn-save-edit');
+      btn.disabled = true;
+      try {
+        const res = await fetchJson(API_BASE, {
+          method: 'PUT',
+          body: JSON.stringify({
+            title: document.getElementById('edit-title').value.trim(),
+            thumbnail: document.getElementById('edit-thumbnail').value.trim() || null,
+            status: document.getElementById('edit-status').value,
+            comic_type: document.getElementById('edit-comic-type').value,
+            author: document.getElementById('edit-author').value.trim() || null,
+            latest_chapter: document.getElementById('edit-latest-chapter').value.trim() || null,
+            genres: document.getElementById('edit-genres').value,
+            description: document.getElementById('edit-description').value,
+            synopsis: document.getElementById('edit-synopsis').value
+          })
+        });
+        showToast('Metadata komik berhasil disimpan.', 'success');
+        if (res.data && res.data.comic) {
+          document.getElementById('header-title').textContent = res.data.comic.title;
+          document.getElementById('header-latest-ch').textContent = res.data.comic.latest_chapter || '-';
+          if (isSafeHttpUrl(res.data.comic.thumbnail)) {
+            document.getElementById('header-thumb').src = res.data.comic.thumbnail;
+            document.getElementById('header-thumb').classList.remove('hidden');
+            document.getElementById('header-thumb-fallback').classList.add('hidden');
+          }
+        }
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    // Bind link / unlink source
+    document.getElementById('link-source-form').addEventListener('submit', async function (e) {
+      e.preventDefault();
+      try {
+        const res = await fetchJson(API_BASE + '/sources', {
+          method: 'POST',
+          body: JSON.stringify({
+            source: document.getElementById('link-source').value,
+            sourceId: document.getElementById('link-source-id').value.trim(),
+            sourceUrl: document.getElementById('link-source-url').value.trim() || null
+          })
+        });
+        renderSourcesList(res.data && res.data.sources);
+        document.getElementById('link-source-id').value = '';
+        document.getElementById('link-source-url').value = '';
+        showToast('Provider berhasil ditautkan.', 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+
+    document.getElementById('sources-list').addEventListener('click', async function (e) {
+      const btn = e.target.closest('[data-unlink-source]');
+      if (!btn) return;
+      const src = btn.dataset.unlinkSource;
+      if (!window.confirm('Hapus tautan provider secondary "' + src + '"?')) return;
+      try {
+        const res = await fetchJson(API_BASE + '/sources/' + encodeURIComponent(src), { method: 'DELETE' });
+        renderSourcesList(res.data && res.data.sources);
+        showToast('Tautan provider dihapus.', 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+
+    // Bind override controls
+    document.querySelectorAll('.ov-mode-btn').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        setOverrideMode(btn.dataset.ovMode);
+      });
+    });
+
+    document.getElementById('btn-ov-thumb-only').addEventListener('click', function () {
+      document.querySelectorAll('.ov-field-cb').forEach(function (cb) { cb.checked = cb.value === 'thumbnail'; });
+    });
+    document.getElementById('btn-ov-all-meta').addEventListener('click', function () {
+      document.querySelectorAll('.ov-field-cb').forEach(function (cb) { cb.checked = cb.value !== 'thumbnail'; });
+    });
+    document.getElementById('btn-ov-clear-ch').addEventListener('click', function () {
+      document.getElementById('ov-chapter-list').value = '';
+    });
+
+    document.getElementById('btn-ov-preview').addEventListener('click', async function () {
+      const btn = this;
+      btn.disabled = true;
+      btn.textContent = 'Memuat Preview...';
+      try {
+        const res = await fetchJson(API_BASE + '/override/preview', {
+          method: 'POST',
+          body: JSON.stringify(collectOverridePayload())
+        });
+        renderPreview(res.data && res.data.preview);
+        showToast('Preview diff selesai.', 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Preview Diff (Dry Run)';
+      }
+    });
+
+    document.getElementById('btn-ov-execute').addEventListener('click', async function () {
+      const payload = collectOverridePayload();
+      const label = payload.mode === 'full-replace'
+        ? ('Full Replace dari provider "' + payload.source + '" (akan mengganti metadata & semua chapter in-place dan memindahkan primary)?')
+        : ('Jalankan Selective Override dari provider "' + payload.source + '"?');
+      if (!window.confirm(label)) return;
+
+      try {
+        await fetchJson(API_BASE + '/override', {
+          method: 'POST',
+          body: JSON.stringify(payload)
+        });
+        showToast('Override job dimulai.', 'success');
+        document.getElementById('ov-console-output').textContent = 'Memulai override (' + payload.mode + ' dari ' + payload.source + ')...';
+        startPollingConsole();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+
+    document.getElementById('btn-ov-stop').addEventListener('click', async function () {
+      try {
+        await fetchJson('/api/admin/scraper/stop', { method: 'POST' });
+        showToast('Permintaan berhenti dikirim.', 'info');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+
+    // Bind chapters table
+    document.getElementById('chapters-table-body').addEventListener('click', function (e) {
+      const btn = e.target.closest('[data-pick-ch]');
+      if (!btn) return;
+      const token = btn.dataset.pickCh;
+      setOverrideMode('selective');
+      document.getElementById('ov-chapters-scope').value = 'selected';
+      const input = document.getElementById('ov-chapter-list');
+      const existing = input.value.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+      if (!existing.includes(token)) {
+        existing.push(token);
+        input.value = existing.join(', ');
+      }
+      showToast('Chapter "' + token + '" ditambahkan ke daftar override.', 'info');
+      document.getElementById('override-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+
+    document.getElementById('ch-filter-source').addEventListener('change', function () { loadComicAndChapters(1); });
+    document.getElementById('btn-ch-refresh').addEventListener('click', function () { loadComicAndChapters(chPage); });
+    document.getElementById('btn-ch-prev').addEventListener('click', function () { if (chPage > 1) loadComicAndChapters(chPage - 1); });
+    document.getElementById('btn-ch-next').addEventListener('click', function () { if (chPage < chTotalPages) loadComicAndChapters(chPage + 1); });
+
+    // Initial load
+    loadComicAndChapters(1);
+    <% if (safeStatus.running && safeStatus.activeJob && safeStatus.activeJob.type === 'override') { %>
+      startPollingConsole();
+    <% } %>
+  })();
+</script>

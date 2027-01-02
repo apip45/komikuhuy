@@ -725,7 +725,7 @@ npm run shinigami:latest:test
 npm run shinigami:single -- <uuid-atau-judul>
 ```
 
-> Progress file untuk Shinigami dipisahkan di `scraper/progress-full-shinigami.json`, sehingga tidak bentrok dengan `progress-full.json` milik Komiku. Slug komik yang bentrok antar sumber otomatis diberi suffix `-shinigami`.
+> Progress file untuk Shinigami dipisahkan di `scraper/progress-full-shinigami.json`, sehingga tidak bentrok dengan `progress-full.json` milik Komiku. Sinkronisasi lintas provider memakai **exact slug (`komik.param`)** dan tabel mapping `komik_source` (tanpa suffix `-shinigami`).
 
 ---
 
@@ -799,6 +799,48 @@ Jika seluruh proxy di pool terblokir (`403`/`429`/`52x`) atau tidak dapat diakse
    - **Sync Otomatis**: salin **Proxy List Download URL** ke kolom **Webshare Download URL**, lalu klik **Sync dari Webshare**.
 4. Klik **Simpan Pengaturan Proxy**, lalu klik **Test Semua Proxy**.
 5. Aktifkan toggle **Aktifkan Proxy** dan pilih mode pembagian cabang (`per_branch`, `shared_group`, `single_shared`, atau `rotate`).
+
+---
+
+## 🔀 Multi-Provider Unified Sync & Override / Bulk Recovery CLI
+
+Setiap komik dapat diperbarui dari kedua provider (`komiku` dan `shinigami`) tanpa duplikasi chapter:
+- **Exact slug matching + `komik_source`**: provider pertama yang insert menjadi **primary** (`komik.source`), sedangkan provider kedua hanya mengisi metadata kosong dan menaikkan `latest_chapter` bila lebih tinggi secara numerik.
+- **Deduplikasi chapter lintas provider**: menggunakan `chapter.chapter_number` (`DECIMAL(10,3)`), `source_id`, dan `param`, serta mencatat asal provider pada `chapter.source`.
+- **In-place Scrape-Before-Delete**: override/recovery tidak pernah menghapus ID/slug `komik` maupun `chapter`, dan hanya mengganti gambar setelah scraping gambar baru berhasil dan tidak kosong.
+
+### 1. Override 1 Judul (`override-comic.js`)
+```bash
+# Selective override (mis. hanya thumbnail dan chapter tertentu)
+node scraper/override-comic.js solo-leveling --source komiku --mode selective --fields thumbnail --chapter-list "1,5,10-15,18.5"
+
+# Preview diff tanpa mengubah DB (exit 0 + JSON sentinel)
+node scraper/override-comic.js solo-leveling --source komiku --mode full-replace --dry-run --json
+
+# Full replace 1 judul (metadata + semua chapter in-place + pindah primary)
+node scraper/override-comic.js solo-leveling --source komiku --mode full-replace
+
+# Override judul yang slug-nya berbeda di provider target
+node scraper/override-comic.js slug-lama --source komiku --source-id slug-baru --mode full-replace
+```
+
+### 2. Pemulihan Provider Massal (`override-provider.js`)
+```bash
+# Mulai baru (reset checkpoint) dari provider bermasalah ke provider sehat
+node scraper/override-provider.js --from shinigami --to komiku --mode full-replace --reset
+
+# Lanjutkan dari checkpoint (melewati komik selesai & unmatched)
+node scraper/override-provider.js --from shinigami --to komiku --resume
+
+# Ulangi hanya komik yang gagal (5xx/timeout/403) atau unmatched
+node scraper/override-provider.js --from shinigami --to komiku --retry-failed
+node scraper/override-provider.js --from shinigami --to komiku --retry-unmatched
+```
+
+Checkpoint disimpan atomik di `scraper/progress-override-<from>-to-<to>.json` (memuat `completedComics`, `unmatchedComics`, dan `failedComics`). Exit code mengikuti konvensi:
+- `0`: selesai / `completed_with_warnings` / `paused_stopped` / `dry_run`
+- `1`: gagal validasi/runtime atau `unmatched` non-dry-run (pada `override-comic.js`)
+- `2`: berhenti aman karena seluruh proxy habis/terblokir (`paused_proxy_exhausted`, dapat dilanjutkan dengan `--resume`).
 
 ---
 

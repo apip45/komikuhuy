@@ -30,7 +30,8 @@ const {
   AdminController, 
   UserAdminController, 
   ScraperAdminController,
-  CacheAdminController
+  CacheAdminController,
+  ComicAdminController
 } = require('../controllers/admin');
 
 // Apply authentication and admin check to all routes
@@ -74,6 +75,22 @@ router.post('/users/:id/reset-password', UserAdminController.resetUserPassword.b
  * Enable/disable user account
  */
 router.post('/users/:id/toggle-status', UserAdminController.toggleUserStatus.bind(UserAdminController));
+
+// ===========================================
+// Comic Management Routes
+// ===========================================
+
+/**
+ * GET /admin/comics
+ * Comic list, search, and bulk provider recovery
+ */
+router.get('/comics', ComicAdminController.comicsPage.bind(ComicAdminController));
+
+/**
+ * GET /admin/comics/:param
+ * Single comic manual edit, provider linking, and override panel
+ */
+router.get('/comics/:param', ComicAdminController.comicManagePage.bind(ComicAdminController));
 
 // ===========================================
 // Scraper Control Routes

@@ -21,7 +21,7 @@
  * All methods use prepared statements for security.
  */
 
-const { query } = require('../../config/mysql');
+const { query, transaction } = require('../../config/mysql');
 const logger = require('../../utils/smartLogger');
 
 /**
@@ -596,6 +596,366 @@ const ComicModel = {
     }
   },
   
+  /**
+   * Find a comic by its URL param (slug) including admin/operational columns.
+   *
+   * @param {string} param
+   * @returns {Promise<Object|null>}
+   */
+  async findByParamAdmin(param) {
+    try {
+      const sql = `
+        SELECT
+          id, param, title, thumbnail, description, synopsis,
+          genres, latest_chapter, status, author, comic_type,
+          source, source_id, last_scraped, created_at, updated_at
+        FROM komik
+        WHERE param = ?
+        LIMIT 1
+      `;
+      const results = await query(sql, [param]);
+      if (results.length === 0) return null;
+      const comic = results[0];
+      return {
+        ...comic,
+        genres: ComicModel._parseGenres(comic.genres)
+      };
+    } catch (error) {
+      logger.error(`[COMIC_MODEL] findByParamAdmin() - Error: ${error.message}`);
+      throw error;
+    }
+  },
+
+  /**
+   * List comics for admin panel with search, source/status/type filters,
+   * sorting, pagination, and chapter counts.
+   *
+   * @param {Object} options
+   * @returns {Promise<Array>}
+   */
+  async findAllAdmin({ keyword = '', source = '', status = '', type = '', sort = 'updated', limit = 20, offset = 0 } = {}) {
+    const SORT_MAP = {
+      updated: 'k.updated_at DESC',
+      latest: 'k.created_at DESC',
+      title_asc: 'k.title ASC',
+      title_desc: 'k.title DESC'
+    };
+    const orderBy = SORT_MAP[sort] || SORT_MAP.updated;
+
+    try {
+      let sql = `
+        SELECT
+          k.id, k.param, k.title, k.thumbnail, k.latest_chapter,
+          k.status, k.author, k.comic_type, k.source, k.source_id,
+          k.last_scraped, k.created_at, k.updated_at,
+          (SELECT COUNT(*) FROM chapter c WHERE c.komik_id = k.id) AS chapter_count
+        FROM komik k
+        WHERE 1=1
+      `;
+      const params = [];
+
+      if (keyword && String(keyword).trim()) {
+        const kw = `%${String(keyword).trim()}%`;
+        sql += ` AND (k.title LIKE ? OR k.param LIKE ?)`;
+        params.push(kw, kw);
+      }
+
+      const normalizedSource = String(source || '').trim().toLowerCase();
+      if (normalizedSource === 'komiku' || normalizedSource === 'shinigami') {
+        sql += ` AND k.source = ?`;
+        params.push(normalizedSource);
+      }
+
+      if (status && String(status).trim()) {
+        sql += ` AND k.status = ?`;
+        params.push(String(status).trim());
+      }
+
+      if (type && String(type).trim()) {
+        sql += ` AND k.comic_type = ?`;
+        params.push(String(type).trim());
+      }
+
+      sql += ` ORDER BY ${orderBy} LIMIT ? OFFSET ?`;
+      params.push(limit, offset);
+
+      return await query(sql, params);
+    } catch (error) {
+      logger.error(`[COMIC_MODEL] findAllAdmin() - Error: ${error.message}`);
+      throw error;
+    }
+  },
+
+  /**
+   * Count comics matching admin list filters.
+   *
+   * @param {Object} options
+   * @returns {Promise<number>}
+   */
+  async countAdmin({ keyword = '', source = '', status = '', type = '' } = {}) {
+    try {
+      let sql = `SELECT COUNT(*) AS total FROM komik k WHERE 1=1`;
+      const params = [];
+
+      if (keyword && String(keyword).trim()) {
+        const kw = `%${String(keyword).trim()}%`;
+        sql += ` AND (k.title LIKE ? OR k.param LIKE ?)`;
+        params.push(kw, kw);
+      }
+
+      const normalizedSource = String(source || '').trim().toLowerCase();
+      if (normalizedSource === 'komiku' || normalizedSource === 'shinigami') {
+        sql += ` AND k.source = ?`;
+        params.push(normalizedSource);
+      }
+
+      if (status && String(status).trim()) {
+        sql += ` AND k.status = ?`;
+        params.push(String(status).trim());
+      }
+
+      if (type && String(type).trim()) {
+        sql += ` AND k.comic_type = ?`;
+        params.push(String(type).trim());
+      }
+
+      const results = await query(sql, params);
+      return Number(results[0]?.total || 0);
+    } catch (error) {
+      logger.error(`[COMIC_MODEL] countAdmin() - Error: ${error.message}`);
+      throw error;
+    }
+  },
+
+  /**
+   * Get comic counts grouped by primary provider source.
+   *
+   * @returns {Promise<{komiku: number, shinigami: number, total: number, bySource: Object}>}
+   */
+  async getSourceBreakdown() {
+    try {
+      const sql = `
+        SELECT COALESCE(NULLIF(TRIM(source), ''), 'komiku') AS source, COUNT(*) AS count
+        FROM komik
+        GROUP BY COALESCE(NULLIF(TRIM(source), ''), 'komiku')
+      `;
+      const results = await query(sql);
+      const bySource = { komiku: 0, shinigami: 0 };
+      let total = 0;
+
+      for (const row of results) {
+        const key = String(row.source || 'komiku').trim().toLowerCase();
+        const cnt = Number(row.count || 0);
+        bySource[key] = (bySource[key] || 0) + cnt;
+        total += cnt;
+      }
+
+      return {
+        komiku: bySource.komiku || 0,
+        shinigami: bySource.shinigami || 0,
+        total,
+        bySource
+      };
+    } catch (error) {
+      logger.error(`[COMIC_MODEL] getSourceBreakdown() - Error: ${error.message}`);
+      throw error;
+    }
+  },
+
+  /**
+   * Get all provider mappings linked to one comic ID.
+   * Gracefully returns [] if komik_source table is not yet migrated.
+   *
+   * @param {number} komikId
+   * @returns {Promise<Array>}
+   */
+  async getSourcesByComicId(komikId) {
+    if (!komikId) return [];
+    try {
+      const sql = `
+        SELECT id, komik_id, source, source_id, source_url, is_primary, last_synced_at, created_at, updated_at
+        FROM komik_source
+        WHERE komik_id = ?
+        ORDER BY is_primary DESC, id ASC
+      `;
+      return await query(sql, [komikId]);
+    } catch (error) {
+      if (error.code === 'ER_NO_SUCH_TABLE') {
+        return [];
+      }
+      logger.error(`[COMIC_MODEL] getSourcesByComicId() - Error: ${error.message}`);
+      throw error;
+    }
+  },
+
+  /**
+   * Batch fetch provider mappings for multiple comic IDs.
+   * Returns Map<number, Array>. Gracefully returns empty Map if unmigrated.
+   *
+   * @param {Array<number>} komikIds
+   * @returns {Promise<Map<number, Array>>}
+   */
+  async getSourcesByComicIds(komikIds = []) {
+    const map = new Map();
+    const cleanIds = [...new Set((Array.isArray(komikIds) ? komikIds : []).map(id => Number(id)).filter(id => Number.isInteger(id) && id > 0))];
+    if (cleanIds.length === 0) return map;
+
+    try {
+      const placeholders = cleanIds.map(() => '?').join(', ');
+      const sql = `
+        SELECT id, komik_id, source, source_id, source_url, is_primary, last_synced_at, created_at, updated_at
+        FROM komik_source
+        WHERE komik_id IN (${placeholders})
+        ORDER BY is_primary DESC, id ASC
+      `;
+      const rows = await query(sql, cleanIds);
+      for (const row of rows) {
+        const key = Number(row.komik_id);
+        if (!map.has(key)) map.set(key, []);
+        map.get(key).push(row);
+      }
+      return map;
+    } catch (error) {
+      if (error.code === 'ER_NO_SUCH_TABLE') {
+        return map;
+      }
+      logger.error(`[COMIC_MODEL] getSourcesByComicIds() - Error: ${error.message}`);
+      throw error;
+    }
+  },
+
+  /**
+   * Link or update a provider mapping for a comic in komik_source.
+   * Throws an error with code CONFLICT_SOURCE_ID if (source, sourceId) already
+   * belongs to a different comic.
+   *
+   * @param {number} komikId
+   * @param {Object} mapping
+   * @returns {Promise<Array>}
+   */
+  async linkSource(komikId, { source, sourceId, sourceUrl = null, isPrimary = false } = {}) {
+    const cleanSource = String(source || '').trim().toLowerCase();
+    const cleanSourceId = String(sourceId || '').trim();
+
+    if (!komikId || !cleanSource || !cleanSourceId) {
+      throw new Error('komikId, source, and sourceId are required to link a source');
+    }
+
+    try {
+      const existing = await query(
+        'SELECT komik_id FROM komik_source WHERE source = ? AND source_id = ? LIMIT 1',
+        [cleanSource, cleanSourceId]
+      );
+      if (existing.length > 0 && Number(existing[0].komik_id) !== Number(komikId)) {
+        const conflictErr = new Error(`Provider sourceId "${cleanSourceId}" (${cleanSource}) is already linked to another comic`);
+        conflictErr.code = 'CONFLICT_SOURCE_ID';
+        throw conflictErr;
+      }
+
+      const sql = `
+        INSERT INTO komik_source (komik_id, source, source_id, source_url, is_primary, last_synced_at)
+        VALUES (?, ?, ?, ?, ?, NOW())
+        ON DUPLICATE KEY UPDATE
+          source_id = VALUES(source_id),
+          source_url = COALESCE(VALUES(source_url), source_url),
+          is_primary = GREATEST(is_primary, VALUES(is_primary)),
+          last_synced_at = NOW()
+      `;
+      await query(sql, [komikId, cleanSource, cleanSourceId, sourceUrl || null, isPrimary ? 1 : 0]);
+      return await ComicModel.getSourcesByComicId(komikId);
+    } catch (error) {
+      logger.error(`[COMIC_MODEL] linkSource() - Error: ${error.message}`);
+      throw error;
+    }
+  },
+
+  /**
+   * Unlink a secondary provider mapping from a comic.
+   * Refuses deleting a primary source (is_primary = 1).
+   *
+   * @param {number} komikId
+   * @param {string} source
+   * @returns {Promise<{deleted: boolean, reason?: string}>}
+   */
+  async unlinkSource(komikId, source) {
+    const cleanSource = String(source || '').trim().toLowerCase();
+    try {
+      const rows = await query(
+        'SELECT id, is_primary FROM komik_source WHERE komik_id = ? AND source = ? LIMIT 1',
+        [komikId, cleanSource]
+      );
+      if (rows.length === 0) {
+        return { deleted: false, reason: 'not_found' };
+      }
+      if (Number(rows[0].is_primary) === 1) {
+        return { deleted: false, reason: 'is_primary' };
+      }
+
+      await query(
+        'DELETE FROM komik_source WHERE komik_id = ? AND source = ?',
+        [komikId, cleanSource]
+      );
+      return { deleted: true };
+    } catch (error) {
+      logger.error(`[COMIC_MODEL] unlinkSource() - Error: ${error.message}`);
+      throw error;
+    }
+  },
+
+  /**
+   * Update strictly allowlisted editable comic fields without touching
+   * id, param, source, or source_id.
+   *
+   * @param {string} param
+   * @param {Object} updates
+   * @returns {Promise<{affectedRows: number, changedFields: string[]}>}
+   */
+  async updateFields(param, updates = {}) {
+    const ALLOWED_COLUMNS = [
+      'title',
+      'thumbnail',
+      'description',
+      'synopsis',
+      'genres',
+      'status',
+      'author',
+      'comic_type',
+      'latest_chapter'
+    ];
+
+    const clauses = [];
+    const params = [];
+    const changedFields = [];
+
+    for (const col of ALLOWED_COLUMNS) {
+      if (!Object.prototype.hasOwnProperty.call(updates, col)) continue;
+      let val = updates[col];
+      if (col === 'genres' && Array.isArray(val)) {
+        val = JSON.stringify(val);
+      }
+      clauses.push(`${col} = ?`);
+      params.push(val);
+      changedFields.push(col);
+    }
+
+    if (clauses.length === 0) {
+      return { affectedRows: 0, changedFields: [] };
+    }
+
+    try {
+      params.push(param);
+      const sql = `UPDATE komik SET ${clauses.join(', ')}, updated_at = NOW() WHERE param = ?`;
+      const result = await query(sql, params);
+      return {
+        affectedRows: result?.affectedRows || 0,
+        changedFields
+      };
+    } catch (error) {
+      logger.error(`[COMIC_MODEL] updateFields() - Error: ${error.message}`);
+      throw error;
+    }
+  },
+
   /**
    * Parse genres from JSON string to array
    * 

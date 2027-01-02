@@ -11,7 +11,7 @@
       "skipImages": false
     }
   },
-  "lastUpdated": "2026-12-30T06:06:25.242Z",
+  "lastUpdated": "2027-01-02T14:24:21.000Z",
   "fix-chapters": {
     "status": "failed",
     "startTime": "2026-01-05T10:30:07.385Z",
@@ -24,12 +24,12 @@
   },
   "single-comic": {
     "status": "completed",
-    "startTime": "2026-12-29T13:43:12.727Z",
-    "endTime": "2026-12-29T13:43:32.347Z",
+    "startTime": "2027-01-02T14:24:11.258Z",
+    "endTime": "2027-01-02T14:24:20.998Z",
     "exitCode": 0,
     "options": {
-      "source": "shinigami",
-      "comicParam": "51988b37-6181-4478-b294-5709d5caabc5",
+      "source": "komiku",
+      "comicParam": "teinen-go-wa-isekai-de-taneuma-seikatsu",
       "skipChapters": false,
       "skipImages": false
     }

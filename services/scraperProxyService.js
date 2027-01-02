@@ -730,7 +730,8 @@ const scraperProxyService = {
   async prepareRuntimeProxyFile({
     branches = 2,
     proxyModeOverride = null,
-    branchesPerProxyOverride = null
+    branchesPerProxyOverride = null,
+    filePath = null
   } = {}) {
     const doc = await ScraperProxyConfig.getOrCreateDefault();
     const plain = typeof doc.toObject === 'function' ? doc.toObject() : doc;
@@ -776,14 +777,15 @@ const scraperProxyService = {
       proxies: enabledProxies.map(p => p.url)
     };
 
-    fs.mkdirSync(path.dirname(RUNTIME_PROXY_FILE), { recursive: true });
-    fs.writeFileSync(RUNTIME_PROXY_FILE, JSON.stringify(runtimePayload, null, 2), { encoding: 'utf8', mode: 0o600 });
+    const targetFilePath = filePath || RUNTIME_PROXY_FILE;
+    fs.mkdirSync(path.dirname(targetFilePath), { recursive: true });
+    fs.writeFileSync(targetFilePath, JSON.stringify(runtimePayload, null, 2), { encoding: 'utf8', mode: 0o600 });
 
     return {
       enabled: true,
       mode,
       branchesPerProxy: bpp,
-      filePath: RUNTIME_PROXY_FILE,
+      filePath: targetFilePath,
       proxyCount: enabledProxies.length
     };
   },

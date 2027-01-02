@@ -18,10 +18,78 @@
 const db = require('../config/db');
 const logger = require('../config/logger');
 
+const MAX_CHAPTER_NUMBER = 10000000; // Fits DECIMAL(10,3) (< 10^7)
+
+/**
+ * Extract canonical numeric chapter number suitable for DECIMAL(10,3).
+ * Returns null for non-numeric or out-of-range labels/params (e.g. "Prologue").
+ *
+ * @param {string|null|undefined} chapterLabel
+ * @param {string|null|undefined} [chapterParam='']
+ * @param {number|string|null|undefined} [explicitNumber=null]
+ * @returns {number|null}
+ */
+const extractChapterNumber = (chapterLabel, chapterParam = '', explicitNumber = null) => {
+  if (explicitNumber !== null && explicitNumber !== undefined && String(explicitNumber).trim() !== '') {
+    const explicitVal = Number(explicitNumber);
+    if (Number.isFinite(explicitVal) && explicitVal >= 0 && explicitVal < MAX_CHAPTER_NUMBER) {
+      return Math.round(explicitVal * 1000) / 1000;
+    }
+  }
+
+  let raw = null;
+
+  if (typeof chapterLabel === 'string' && chapterLabel.trim()) {
+    const label = chapterLabel.trim();
+    const explicitMatch = label.match(/(?:chapter|ch\.?|episode|ep\.?)\s*#?\s*(\d+(?:\.\d+)?)/i);
+    if (explicitMatch) {
+      raw = explicitMatch[1];
+    } else {
+      const fallbackMatch = label.match(/(\d+(?:\.\d+)?)/);
+      if (fallbackMatch) {
+        raw = fallbackMatch[1];
+      }
+    }
+  }
+
+  if (raw === null && typeof chapterParam === 'string' && chapterParam.trim()) {
+    const param = chapterParam.trim();
+    const paramMatch = param.match(/(?:chapter|ch|episode|ep)[-_](\d+(?:[.-]\d+)?)/i);
+    if (paramMatch) {
+      raw = paramMatch[1].replace('-', '.');
+    }
+  }
+
+  if (raw === null) return null;
+
+  const val = parseFloat(raw);
+  if (!Number.isFinite(val) || val < 0 || val >= MAX_CHAPTER_NUMBER) {
+    return null;
+  }
+
+  return Math.round(val * 1000) / 1000;
+};
+
+/**
+ * Format a chapter number into a canonical fixed-3-decimal string key for JS Set matching.
+ * Returns null if the value is not a valid chapter number.
+ *
+ * @param {number|string|null|undefined} num
+ * @returns {string|null}
+ */
+const toChapterNumberKey = (num) => {
+  if (num === null || num === undefined || String(num).trim() === '') return null;
+  const val = Number(num);
+  if (!Number.isFinite(val) || val < 0 || val >= MAX_CHAPTER_NUMBER) return null;
+  return (Math.round(val * 1000) / 1000).toFixed(3);
+};
+
 /**
  * Chapter service with database operations
  */
 const ChapterService = {
+  extractChapterNumber,
+  toChapterNumberKey,
   
   /**
    * Get a chapter by comic ID and chapter param
@@ -33,7 +101,7 @@ const ChapterService = {
   async getByParam(comicId, param) {
     try {
       const sql = `
-        SELECT id, komik_id, param, source_id, chapter_label, release_date, created_at
+        SELECT id, komik_id, param, source_id, source, chapter_label, chapter_number, release_date, created_at
         FROM chapter
         WHERE komik_id = ? AND param = ?
       `;
@@ -56,7 +124,7 @@ const ChapterService = {
     if (!comicId || !sourceId) return null;
     try {
       const sql = `
-        SELECT id, komik_id, param, source_id, chapter_label, release_date, created_at
+        SELECT id, komik_id, param, source_id, source, chapter_label, chapter_number, release_date, created_at
         FROM chapter
         WHERE komik_id = ? AND source_id = ?
         LIMIT 1
@@ -65,6 +133,31 @@ const ChapterService = {
       return results.length > 0 ? results[0] : null;
     } catch (error) {
       logger.error(`ChapterService.getBySourceId failed: ${error.message}`, { comicId, sourceId });
+      throw error;
+    }
+  },
+
+  /**
+   * Get a chapter by comic ID and canonical numeric chapter_number
+   *
+   * @param {number} comicId - Comic database ID
+   * @param {number|string} chapterNumber - Numeric chapter number
+   * @returns {Promise<Object|null>} Chapter data or null
+   */
+  async getByChapterNumber(comicId, chapterNumber) {
+    const normalized = extractChapterNumber(null, '', chapterNumber);
+    if (!comicId || normalized === null) return null;
+    try {
+      const sql = `
+        SELECT id, komik_id, param, source_id, source, chapter_label, chapter_number, release_date, created_at
+        FROM chapter
+        WHERE komik_id = ? AND chapter_number = ?
+        LIMIT 1
+      `;
+      const results = await db.query(sql, [comicId, normalized]);
+      return results.length > 0 ? results[0] : null;
+    } catch (error) {
+      logger.error(`ChapterService.getByChapterNumber failed: ${error.message}`, { comicId, chapterNumber });
       throw error;
     }
   },
@@ -78,7 +171,7 @@ const ChapterService = {
   async getById(id) {
     try {
       const sql = `
-        SELECT id, komik_id, param, source_id, chapter_label, release_date, created_at
+        SELECT id, komik_id, param, source_id, source, chapter_label, chapter_number, release_date, created_at
         FROM chapter
         WHERE id = ?
       `;
@@ -117,7 +210,7 @@ const ChapterService = {
   async getByComicId(comicId) {
     try {
       const sql = `
-        SELECT id, komik_id, param, source_id, chapter_label, release_date, created_at
+        SELECT id, komik_id, param, source_id, source, chapter_label, chapter_number, release_date, created_at
         FROM chapter
         WHERE komik_id = ?
         ORDER BY id DESC
@@ -134,20 +227,63 @@ const ChapterService = {
    * Used to avoid skipping chapters left imageless after interrupted scrapes.
    *
    * @param {number} comicId - Comic database ID
+   * @param {string|null} [sourceFilter=null] - Optional provider filter (matches c.source = ? OR c.source IS NULL)
    * @returns {Promise<Array>} Chapters missing image rows
    */
-  async getChaptersWithoutImagesByComicId(comicId) {
+  async getChaptersWithoutImagesByComicId(comicId, sourceFilter = null) {
     try {
+      const params = [comicId];
+      let sourceClause = '';
+      if (sourceFilter) {
+        sourceClause = 'AND (c.source = ? OR c.source IS NULL)';
+        params.push(String(sourceFilter).trim().toLowerCase());
+      }
       const sql = `
-        SELECT c.id, c.komik_id, c.param, c.source_id, c.chapter_label
+        SELECT c.id, c.komik_id, c.param, c.source_id, c.source, c.chapter_label, c.chapter_number
         FROM chapter c
         LEFT JOIN image i ON i.chapter_id = c.id
         WHERE c.komik_id = ? AND i.id IS NULL
+          ${sourceClause}
         ORDER BY c.id ASC
       `;
-      return await db.query(sql, [comicId]);
+      return await db.query(sql, params);
     } catch (error) {
-      logger.error(`ChapterService.getChaptersWithoutImagesByComicId failed: ${error.message}`, { comicId });
+      logger.error(`ChapterService.getChaptersWithoutImagesByComicId failed: ${error.message}`, { comicId, sourceFilter });
+      throw error;
+    }
+  },
+
+  /**
+   * Load all existing chapter dedupe keys for a comic across providers.
+   *
+   * @param {number} comicId - Comic database ID
+   * @returns {Promise<{params: Set<string>, sourceIds: Set<string>, numbers: Set<string>, count: number, rows: Array}>}
+   */
+  async getExistingChapterKeys(comicId) {
+    try {
+      const sql = `
+        SELECT id, param, source_id, source, chapter_label, chapter_number
+        FROM chapter
+        WHERE komik_id = ?
+      `;
+      const rows = await db.query(sql, [comicId]);
+      const params = new Set();
+      const sourceIds = new Set();
+      const numbers = new Set();
+
+      for (const row of rows) {
+        if (row.param) params.add(row.param);
+        if (row.source_id) sourceIds.add(row.source_id);
+        const num = (row.chapter_number !== null && row.chapter_number !== undefined)
+          ? row.chapter_number
+          : extractChapterNumber(row.chapter_label, row.param);
+        const key = toChapterNumberKey(num);
+        if (key !== null) numbers.add(key);
+      }
+
+      return { params, sourceIds, numbers, count: rows.length, rows };
+    } catch (error) {
+      logger.error(`ChapterService.getExistingChapterKeys failed: ${error.message}`, { comicId });
       throw error;
     }
   },
@@ -193,27 +329,35 @@ const ChapterService = {
    * @param {number} chapter.comicId - Comic database ID
    * @param {string} chapter.param - URL slug
    * @param {string|null} [chapter.sourceId] - External chapter ID
+   * @param {string|null} [chapter.source] - Provider source name
+   * @param {number|string|null} [chapter.number] - Explicit numeric chapter number
    * @param {string} chapter.label - Display label
    * @param {Date|string} chapter.releaseDate - Release date
-   * @returns {Promise<Object>} Insert result with insertId
+   * @returns {Promise<Object>} Insert result with insertId and chapterNumber
    */
   async insert(chapter) {
     try {
+      const source = chapter.source || null;
+      const explicitNumber = chapter.chapterNumber ?? chapter.chapter_number ?? chapter.number ?? null;
+      const chapterNumber = extractChapterNumber(chapter.label, chapter.param, explicitNumber);
+
       const sql = `
-        INSERT INTO chapter (komik_id, param, source_id, chapter_label, release_date)
-        VALUES (?, ?, ?, ?, ?)
+        INSERT INTO chapter (komik_id, param, source_id, source, chapter_label, chapter_number, release_date)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
       `;
       
       const result = await db.insert(sql, [
         chapter.comicId,
         chapter.param,
         chapter.sourceId || chapter.source_id || null,
+        source,
         chapter.label,
+        chapterNumber,
         chapter.releaseDate || null
       ]);
       
       logger.debug(`Chapter inserted: ${chapter.param} for comic ID ${chapter.comicId}`);
-      return result;
+      return { ...result, chapterNumber };
       
     } catch (error) {
       // Handle duplicate entry
@@ -372,7 +516,7 @@ const ChapterService = {
   async getLatest(comicId) {
     try {
       const sql = `
-        SELECT id, komik_id, param, source_id, chapter_label, release_date, created_at
+        SELECT id, komik_id, param, source_id, source, chapter_label, chapter_number, release_date, created_at
         FROM chapter
         WHERE komik_id = ?
         ORDER BY id DESC
@@ -441,22 +585,43 @@ const ChapterService = {
   
   /**
    * Sync chapters - insert all missing chapters from scraped data
+   * Deduplicates across providers by param, source_id, and canonical chapter_number.
    * 
    * @param {number} comicId - Comic database ID
    * @param {Array} scrapedChapters - All chapters from website
+   * @param {Object} [opts={}] - Optional sync metadata
+   * @param {string|null} [opts.source] - Provider source tag for newly inserted chapters
    * @returns {Promise<Object>} Sync result summary
    */
-  async syncChapters(comicId, scrapedChapters) {
+  async syncChapters(comicId, scrapedChapters, opts = {}) {
     try {
-      const existingParams = await this.getParamsByComicId(comicId);
-      const existingSourceIds = await this.getSourceIdsByComicId(comicId);
-      const existingCount = existingParams.size;
+      const defaultSource = opts.source ? String(opts.source).trim().toLowerCase() : null;
+      const existing = await this.getExistingChapterKeys(comicId);
+      const existingCount = existing.count;
       const scrapedCount = scrapedChapters.length;
+
+      const seenParams = new Set();
+      const seenSourceIds = new Set();
+      const seenNumbers = new Set();
       
-      // Find missing chapters (check both param and external source_id)
+      // Find missing chapters (dedupe by param, external source_id, canonical chapter_number, and within-batch)
       const missingChapters = scrapedChapters.filter(ch => {
-        if (existingParams.has(ch.param)) return false;
-        if (ch.sourceId && existingSourceIds.has(ch.sourceId)) return false;
+        if (!ch || !ch.param) return false;
+        const chSourceId = ch.sourceId || ch.source_id || null;
+        const chNum = extractChapterNumber(
+          ch.label,
+          ch.param,
+          ch.chapterNumber ?? ch.chapter_number ?? ch.number ?? null
+        );
+        const chNumKey = toChapterNumberKey(chNum);
+
+        if (existing.params.has(ch.param) || seenParams.has(ch.param)) return false;
+        if (chSourceId && (existing.sourceIds.has(chSourceId) || seenSourceIds.has(chSourceId))) return false;
+        if (chNumKey !== null && (existing.numbers.has(chNumKey) || seenNumbers.has(chNumKey))) return false;
+
+        seenParams.add(ch.param);
+        if (chSourceId) seenSourceIds.add(chSourceId);
+        if (chNumKey !== null) seenNumbers.add(chNumKey);
         return true;
       });
       
@@ -476,10 +641,16 @@ const ChapterService = {
       const insertedChapters = [];
       for (const chapter of missingChapters) {
         try {
+          const chSource = chapter.source || defaultSource || null;
+          const chSourceId = chapter.sourceId || chapter.source_id || null;
+          const chNumber = chapter.chapterNumber ?? chapter.chapter_number ?? chapter.number ?? null;
+
           const result = await this.insert({
             comicId,
             param: chapter.param,
-            sourceId: chapter.sourceId || chapter.source_id || null,
+            sourceId: chSourceId,
+            source: chSource,
+            number: chNumber,
             label: chapter.label,
             releaseDate: chapter.releaseDate
           });
@@ -488,8 +659,10 @@ const ChapterService = {
             insertedChapters.push({
               id: result.insertId,
               param: chapter.param,
-              sourceId: chapter.sourceId || chapter.source_id || null,
-              label: chapter.label
+              sourceId: chSourceId,
+              source: chSource,
+              label: chapter.label,
+              chapterNumber: result.chapterNumber ?? null
             });
           }
         } catch (err) {
