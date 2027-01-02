@@ -818,12 +818,29 @@ const ScraperAdminController = {
         return handleBusyResponse(req, res);
       }
 
+      const proxyModeOverride = req.body.proxyMode ? String(req.body.proxyMode).trim().toLowerCase() : null;
+      let runtimeProxy;
+      try {
+        runtimeProxy = await scraperProxyService.prepareRuntimeProxyFile({
+          branches: 1,
+          proxyModeOverride
+        });
+      } catch (proxyErr) {
+        logger.warn(`Invalid proxy config for latest scraper: ${proxyErr.message}`);
+        if (wantsJson(req)) {
+          return res.status(400).json({ success: false, error: proxyErr.message });
+        }
+        return res.redirect('/admin/scraper?error=' + encodeURIComponent(proxyErr.message));
+      }
+
       const options = {
         source: resolveSource(req.body.source),
         pages: parseInt(req.body.pages, 10) || 5,
         limit: parseInt(req.body.limit, 10) || 100,
         skipImages: req.body.skipImages === 'true' || req.body.skipImages === true,
-        updateOngoing: req.body.updateOngoing === 'true' || req.body.updateOngoing === true
+        updateOngoing: req.body.updateOngoing === 'true' || req.body.updateOngoing === true,
+        proxyMode: runtimeProxy.mode,
+        proxyCount: runtimeProxy.proxyCount
       };
 
       const args = [
@@ -833,6 +850,11 @@ const ScraperAdminController = {
       ];
       if (options.skipImages) args.push('--skip-images');
       if (options.updateOngoing) args.push('--update-ongoing');
+      if (runtimeProxy.enabled && runtimeProxy.filePath) {
+        args.push('--proxy-mode', runtimeProxy.mode, '--proxy-file', runtimeProxy.filePath);
+      } else {
+        args.push('--proxy-mode', 'off');
+      }
 
       scraperRunner.startSingleProcess({
         type: 'latest',
@@ -840,7 +862,8 @@ const ScraperAdminController = {
         args,
         options,
         triggeredBy: adminId,
-        trigger: 'manual'
+        trigger: 'manual',
+        cleanupFiles: runtimeProxy.filePath ? [runtimeProxy.filePath] : []
       }).catch((err) => {
         logger.error('Latest scraper background error', { category: 'scraper', err });
       });
@@ -849,14 +872,16 @@ const ScraperAdminController = {
         adminId: String(adminId),
         scraperType: 'latest',
         source: options.source,
+        proxyMode: options.proxyMode,
+        proxyCount: options.proxyCount,
         options,
         ip: req.ip || null
       });
 
-      if (req.xhr) {
+      if (wantsJson(req)) {
         return res.json({
           success: true,
-          message: 'Latest scraper started',
+          message: `Latest scraper started (proxy: ${options.proxyMode})`,
           data: { status: 'running', startTime: new Date(), options }
         });
       }
@@ -864,7 +889,7 @@ const ScraperAdminController = {
       res.redirect('/admin/scraper?success=latest_started&source=' + encodeURIComponent(options.source));
     } catch (error) {
       logger.error(`Run latest scraper error: ${error.message}`);
-      if (req.xhr) {
+      if (wantsJson(req)) {
         return res.status(500).json({ success: false, error: error.message });
       }
       const errSource = req.body?.source ? '&source=' + encodeURIComponent(resolveSource(req.body.source)) : '';
@@ -885,15 +910,37 @@ const ScraperAdminController = {
         return handleBusyResponse(req, res);
       }
 
+      const proxyModeOverride = req.body.proxyMode ? String(req.body.proxyMode).trim().toLowerCase() : null;
+      let runtimeProxy;
+      try {
+        runtimeProxy = await scraperProxyService.prepareRuntimeProxyFile({
+          branches: 1,
+          proxyModeOverride
+        });
+      } catch (proxyErr) {
+        logger.warn(`Invalid proxy config for fix-chapters: ${proxyErr.message}`);
+        if (wantsJson(req)) {
+          return res.status(400).json({ success: false, error: proxyErr.message });
+        }
+        return res.redirect('/admin/scraper?error=' + encodeURIComponent(proxyErr.message));
+      }
+
       const options = {
         source: resolveSource(req.body.source || 'all', true),
         limit: parseInt(req.body.limit, 10) || 0,
-        skipImages: req.body.skipImages === 'true' || req.body.skipImages === true
+        skipImages: req.body.skipImages === 'true' || req.body.skipImages === true,
+        proxyMode: runtimeProxy.mode,
+        proxyCount: runtimeProxy.proxyCount
       };
 
       const args = ['--source', options.source];
       if (options.limit > 0) args.push('--limit', options.limit.toString());
       if (options.skipImages) args.push('--skip-images');
+      if (runtimeProxy.enabled && runtimeProxy.filePath) {
+        args.push('--proxy-mode', runtimeProxy.mode, '--proxy-file', runtimeProxy.filePath);
+      } else {
+        args.push('--proxy-mode', 'off');
+      }
 
       scraperRunner.startSingleProcess({
         type: 'fix-chapters',
@@ -901,7 +948,8 @@ const ScraperAdminController = {
         args,
         options,
         triggeredBy: adminId,
-        trigger: 'manual'
+        trigger: 'manual',
+        cleanupFiles: runtimeProxy.filePath ? [runtimeProxy.filePath] : []
       }).catch((err) => {
         logger.error('Fix chapters background error', { category: 'scraper', err });
       });
@@ -910,14 +958,16 @@ const ScraperAdminController = {
         adminId: String(adminId),
         scraperType: 'fix-chapters',
         source: options.source,
+        proxyMode: options.proxyMode,
+        proxyCount: options.proxyCount,
         options,
         ip: req.ip || null
       });
 
-      if (req.xhr) {
+      if (wantsJson(req)) {
         return res.json({
           success: true,
-          message: 'Fix chapters started',
+          message: `Fix chapters started (proxy: ${options.proxyMode})`,
           data: { status: 'running', startTime: new Date(), options }
         });
       }
@@ -925,7 +975,7 @@ const ScraperAdminController = {
       res.redirect('/admin/scraper?success=fix_started&source=' + encodeURIComponent(options.source));
     } catch (error) {
       logger.error(`Run fix chapters error: ${error.message}`);
-      if (req.xhr) {
+      if (wantsJson(req)) {
         return res.status(500).json({ success: false, error: error.message });
       }
       const errSource = req.body?.source ? '&source=' + encodeURIComponent(resolveSource(req.body.source, true)) : '';
@@ -957,16 +1007,38 @@ const ScraperAdminController = {
         return handleBusyResponse(req, res);
       }
 
+      const proxyModeOverride = req.body.proxyMode ? String(req.body.proxyMode).trim().toLowerCase() : null;
+      let runtimeProxy;
+      try {
+        runtimeProxy = await scraperProxyService.prepareRuntimeProxyFile({
+          branches: 1,
+          proxyModeOverride
+        });
+      } catch (proxyErr) {
+        logger.warn(`Invalid proxy config for single scraper: ${proxyErr.message}`);
+        if (wantsJson(req)) {
+          return res.status(400).json({ success: false, error: proxyErr.message });
+        }
+        return res.redirect('/admin/scraper?error=' + encodeURIComponent(proxyErr.message));
+      }
+
       const options = {
         source: resolveSource(req.body.source),
         comicParam: comicParam.trim(),
         skipChapters: req.body.skipChapters === 'true' || req.body.skipChapters === true,
-        skipImages: req.body.skipImages === 'true' || req.body.skipImages === true
+        skipImages: req.body.skipImages === 'true' || req.body.skipImages === true,
+        proxyMode: runtimeProxy.mode,
+        proxyCount: runtimeProxy.proxyCount
       };
 
       const args = [options.comicParam, '--source', options.source];
       if (options.skipChapters) args.push('--skip-chapters');
       if (options.skipImages) args.push('--skip-images');
+      if (runtimeProxy.enabled && runtimeProxy.filePath) {
+        args.push('--proxy-mode', runtimeProxy.mode, '--proxy-file', runtimeProxy.filePath);
+      } else {
+        args.push('--proxy-mode', 'off');
+      }
 
       scraperRunner.startSingleProcess({
         type: 'single-comic',
@@ -974,7 +1046,8 @@ const ScraperAdminController = {
         args,
         options,
         triggeredBy: adminId,
-        trigger: 'manual'
+        trigger: 'manual',
+        cleanupFiles: runtimeProxy.filePath ? [runtimeProxy.filePath] : []
       }).catch((err) => {
         logger.error('Single comic scraper background error', { category: 'scraper', err });
       });
@@ -984,13 +1057,15 @@ const ScraperAdminController = {
         scraperType: 'single',
         source: options.source,
         comicParam: options.comicParam,
+        proxyMode: options.proxyMode,
+        proxyCount: options.proxyCount,
         ip: req.ip || null
       });
 
       if (wantsJson(req)) {
         return res.json({
           success: true,
-          message: `Single comic scraper started for: ${options.comicParam}`,
+          message: `Single comic scraper started for: ${options.comicParam} (proxy: ${options.proxyMode})`,
           data: { status: 'running', startTime: new Date(), options }
         });
       }
@@ -1015,7 +1090,7 @@ const ScraperAdminController = {
       const { type } = req.params;
       const adminId = req.session.userId;
 
-      if (!['full', 'latest', 'scheduled', 'fix-chapters', 'single-comic'].includes(type)) {
+      if (!['full', 'latest', 'scheduled', 'fix-chapters', 'single-comic', 'override', 'bulk-override'].includes(type)) {
         return res.status(400).json({
           success: false,
           error: 'Invalid scraper type'
@@ -1102,7 +1177,7 @@ const ScraperAdminController = {
   getOutput(req, res) {
     try {
       const { type } = req.params;
-      if (!['full', 'latest', 'scheduled', 'fix-chapters', 'single-comic'].includes(type)) {
+      if (!['full', 'latest', 'scheduled', 'fix-chapters', 'single-comic', 'override', 'bulk-override'].includes(type)) {
         return res.status(400).json({
           success: false,
           error: 'Invalid scraper type'

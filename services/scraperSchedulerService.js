@@ -16,6 +16,7 @@
 const { Cron } = require('croner');
 const ScraperSchedule = require('../models/mongo/ScraperSchedule');
 const scraperRunner = require('./scraperRunnerService');
+const scraperProxyService = require('./scraperProxyService');
 const logger = require('../utils/smartLogger');
 
 const MIN_INTERVAL_MINUTES = 15;
@@ -486,7 +487,7 @@ const scraperSchedulerService = {
     return this.getStatus();
   },
 
-  async executeScheduledRun({ trigger = 'scheduled', triggeredBy = null, isRetry = false } = {}) {
+  async executeScheduledRun({ trigger = 'scheduled', triggeredBy = null, isRetry = false, proxyModeOverride = null } = {}) {
     if (!currentSchedule) {
       currentSchedule = await ScraperSchedule.getOrCreateDefault();
     }
@@ -524,13 +525,47 @@ const scraperSchedulerService = {
       return { ok: false, skipped: true, reason: 'busy', ...skippedSummary };
     }
 
+    let runtimeProxy;
+    try {
+      runtimeProxy = await scraperProxyService.prepareRuntimeProxyFile({
+        branches: 1,
+        proxyModeOverride
+      });
+    } catch (proxyErr) {
+      const now = new Date();
+      const failedSummary = {
+        startedAt: now,
+        finishedAt: now,
+        durationMs: 0,
+        status: 'failed',
+        trigger,
+        sources,
+        exitCode: 1,
+        summary: `Proxy configuration error: ${proxyErr.message}`,
+        details: null
+      };
+      try {
+        currentSchedule = await ScraperSchedule.recordRun(failedSummary);
+      } catch (dbErr) {
+        logger.warn('Failed to persist proxy-error schedule run', { category: 'scraper', err: dbErr });
+      }
+      logger.warn('Scheduled scraper aborted due to proxy configuration error', {
+        category: 'scraper',
+        trigger,
+        error: proxyErr.message
+      });
+      return { ok: false, ...failedSummary, error: proxyErr.message };
+    }
+
     logger.audit('scraper.scheduled_started', {
       trigger,
       triggeredBy: triggeredBy ? String(triggeredBy) : null,
       isRetry,
       sources,
       pages: opts.pages || 5,
-      limit: opts.limit || 100
+      limit: opts.limit || 100,
+      proxyMode: runtimeProxy.mode,
+      proxyCount: runtimeProxy.proxyCount
     });
 
     const result = await scraperRunner.runSequentialLatest({
@@ -543,7 +578,11 @@ const scraperSchedulerService = {
       ongoingHours: opts.ongoingHours || 24,
       timeoutMinutes: opts.timeoutMinutes || 45,
       trigger,
-      triggeredBy
+      triggeredBy,
+      proxyMode: runtimeProxy.mode,
+      proxyFile: runtimeProxy.filePath,
+      proxyCount: runtimeProxy.proxyCount,
+      cleanupFiles: runtimeProxy.filePath ? [runtimeProxy.filePath] : []
     });
 
     const runSummary = {

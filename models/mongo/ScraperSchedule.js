@@ -21,7 +21,7 @@ const runSummarySchema = new mongoose.Schema({
   durationMs: { type: Number, default: 0 },
   status: {
     type: String,
-    enum: ['completed', 'failed', 'timeout', 'skipped', 'stopped'],
+    enum: ['completed', 'failed', 'timeout', 'skipped', 'stopped', 'paused_proxy_exhausted'],
     required: true
   },
   trigger: {

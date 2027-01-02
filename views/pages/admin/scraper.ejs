@@ -5,7 +5,7 @@
   var isLatestRunning = status && status.latest && status.latest.status === 'running';
   var isRunning = Boolean((status && status.running) || isFullRunning || isLatestRunning);
   var activeTypeRaw = (status && status.activeJob && status.activeJob.type) || (isFullRunning ? 'full' : (isLatestRunning ? 'latest' : null));
-  var typeLabels = { full: 'Full', latest: 'Latest', scheduled: 'Periodic', 'fix-chapters': 'Fix Chapters', 'single-comic': 'Single Comic' };
+  var typeLabels = { full: 'Full', latest: 'Latest', scheduled: 'Periodic', 'fix-chapters': 'Fix Chapters', 'single-comic': 'Single Comic', override: 'Override', 'bulk-override': 'Bulk Override' };
   var runningType = activeTypeRaw ? (typeLabels[activeTypeRaw] || activeTypeRaw) : null;
 
   var schedState = (typeof scheduleStatus !== 'undefined' && scheduleStatus) ? scheduleStatus : {};
@@ -400,7 +400,7 @@
           </span>
         </div>
         <p class="text-sm text-secondary">
-          Default nonaktif (Direct IP server). Aktifkan jika ingin membagi cabang Full Scraper ke IP proxy berbeda.
+          Default nonaktif (Direct IP server). Saat aktif, berlaku untuk semua scraper (Full, Latest, Periodic, Fix Chapters, Single Comic, dan Override).
         </p>
       </div>
 
@@ -436,7 +436,7 @@
         <div class="surface-elevated rounded-xl p-3.5">
           <label class="inline-flex items-center gap-2.5 text-sm font-semibold text-primary cursor-pointer">
             <input type="checkbox" id="proxy-enabled" class="w-4 h-4 rounded accent-[var(--accent)]" <%= pxEnabled ? 'checked' : '' %>>
-            <span>Aktifkan Proxy untuk Full Scraper</span>
+            <span>Aktifkan Proxy untuk Semua Scraper</span>
           </label>
           <p class="text-xs text-muted mt-1">Default: OFF (Direct IP server). Aktifkan setelah daftar proxy terisi dan lolos uji.</p>
         </div>
@@ -450,7 +450,7 @@
             <option value="single_shared" <%= pxMode === 'single_shared' ? 'selected' : '' %>>Semua Cabang = 1 Proxy Utama (single_shared)</option>
             <option value="rotate" <%= pxMode === 'rotate' ? 'selected' : '' %>>Rotasi Pool Bergantian (rotate)</option>
           </select>
-          <p id="proxy-mode-help" class="text-xs text-muted mt-1">Pilih bagaimana proxy dibagi ke cabang Full Scraper.</p>
+          <p id="proxy-mode-help" class="text-xs text-muted mt-1">Mode <code class="font-mono">per_branch</code> / <code class="font-mono">shared_group</code> membagi cabang pada Full Scraper; scraper 1-jalur (Latest, Periodic, Fix Chapters, Single Comic, Override) otomatis memakai pool proxy dengan failover/hot-swap.</p>
         </div>
 
         <div id="proxy-branches-per-proxy-wrap" class="<%= pxMode === 'shared_group' ? '' : 'hidden' %>">

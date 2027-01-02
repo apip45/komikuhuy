@@ -31,6 +31,15 @@ const logger = require('./config/logger');
 const db = require('./config/db');
 const config = require('./config/scraper.config');
 const { delayBetweenComics, delayBetweenChapters } = require('./utils/delay');
+const { runWithBranchContext } = require('./utils/branchContext');
+const { loadProxyManagerFromOptions } = require('./scrap-all');
+const { ALLOWED_PROXY_MODES } = require('./utils/proxyManager');
+const {
+  EXIT_CODE_ERROR,
+  EXIT_CODE_PROXY_HALT
+} = require('./utils/fullScrapeCoordinator');
+
+const isProxyExhaustedError = (err) => Boolean(err && (err.isProxyExhausted || err.code === 'PROXY_EXHAUSTED'));
 
 // Provider factory
 const {
@@ -50,64 +59,92 @@ const ImageService = require('./services/image.service');
 // Command Line Arguments
 // =============================================
 
-const args = process.argv.slice(2);
+function parseCliArgs(argv = process.argv.slice(2)) {
+  const opts = {
+    source: DEFAULT_SOURCE,
+    pages: config.limits.latestPageLimit,
+    limit: config.limits.latestComicLimit,
+    skipImages: false,
+    dryRun: false,
+    updateOngoing: false,  // Also update ongoing comics that haven't been scraped recently
+    ongoingLimit: 50,      // How many ongoing comics to update
+    ongoingHours: 24,      // Update comics not scraped in this many hours
+    proxyMode: 'off',
+    branchesPerProxy: 1,
+    proxyFile: null,
+    proxies: [],
+    defaultProtocol: 'http',
+    maxProxyFailures: 3,
+    proxyCooldown: 10,
+    showHelp: false
+  };
 
-const options = {
-  source: DEFAULT_SOURCE,
-  pages: config.limits.latestPageLimit,
-  limit: config.limits.latestComicLimit,
-  skipImages: false,
-  dryRun: false,
-  updateOngoing: false,  // Also update ongoing comics that haven't been scraped recently
-  ongoingLimit: 50,      // How many ongoing comics to update
-  ongoingHours: 24       // Update comics not scraped in this many hours
-};
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
 
-for (let i = 0; i < args.length; i++) {
-  const arg = args[i];
-  
-  if (arg === '--source' && args[i + 1]) {
-    options.source = args[++i].trim().toLowerCase();
-  } else if (arg.startsWith('--source=')) {
-    options.source = arg.slice('--source='.length).trim().toLowerCase();
-  } else if (arg === '--pages' && args[i + 1]) {
-    options.pages = parseInt(args[++i]) || 10;
-  } else if (arg === '--limit' && args[i + 1]) {
-    options.limit = parseInt(args[++i]) || 100;
-  } else if (arg === '--skip-images') {
-    options.skipImages = true;
-  } else if (arg === '--dry-run') {
-    options.dryRun = true;
-  } else if (arg === '--update-ongoing') {
-    options.updateOngoing = true;
-  } else if (arg === '--ongoing-limit' && args[i + 1]) {
-    options.ongoingLimit = parseInt(args[++i]) || 50;
-  } else if (arg === '--ongoing-hours' && args[i + 1]) {
-    options.ongoingHours = parseInt(args[++i]) || 24;
-  } else if (arg === '--help') {
-    console.log(`
-AF-Komik Periodic Scraper
-
-Usage:
-  node scrap-latest.js [options]
-
-Options:
-  --source <name>        Scraper source: ${getSupportedSources().join(' | ')} (default: ${DEFAULT_SOURCE})
-  --pages <n>            Number of pages to scan (default: ${config.limits.latestPageLimit})
-  --limit <n>            Maximum comics to process (default: ${config.limits.latestComicLimit})
-  --skip-images          Only update chapters, skip image scraping
-  --update-ongoing       Also check ongoing comics not recently scraped
-  --ongoing-limit <n>    How many ongoing comics to update (default: 50)
-  --ongoing-hours <n>    Update comics not scraped in N hours (default: 24)
-  --dry-run              Parse but don't save to database
-  --help              Show help
-    `);
-    process.exit(0);
+    if (arg === '--source' && argv[i + 1]) {
+      opts.source = argsValue(argv[++i]).toLowerCase();
+    } else if (arg.startsWith('--source=')) {
+      opts.source = arg.slice('--source='.length).trim().toLowerCase();
+    } else if (arg === '--pages' && argv[i + 1]) {
+      opts.pages = parseInt(argv[++i], 10) || 10;
+    } else if (arg.startsWith('--pages=')) {
+      opts.pages = parseInt(arg.slice('--pages='.length), 10) || 10;
+    } else if (arg === '--limit' && argv[i + 1]) {
+      opts.limit = parseInt(argv[++i], 10) || 100;
+    } else if (arg.startsWith('--limit=')) {
+      opts.limit = parseInt(arg.slice('--limit='.length), 10) || 100;
+    } else if (arg === '--skip-images') {
+      opts.skipImages = true;
+    } else if (arg === '--dry-run') {
+      opts.dryRun = true;
+    } else if (arg === '--update-ongoing') {
+      opts.updateOngoing = true;
+    } else if (arg === '--ongoing-limit' && argv[i + 1]) {
+      opts.ongoingLimit = parseInt(argv[++i], 10) || 50;
+    } else if (arg === '--ongoing-hours' && argv[i + 1]) {
+      opts.ongoingHours = parseInt(argv[++i], 10) || 24;
+    } else if (arg === '--proxy-mode' && argv[i + 1]) {
+      opts.proxyMode = argv[++i].trim().toLowerCase();
+    } else if (arg.startsWith('--proxy-mode=')) {
+      opts.proxyMode = arg.slice('--proxy-mode='.length).trim().toLowerCase();
+    } else if (arg === '--proxy-file' && argv[i + 1]) {
+      opts.proxyFile = argv[++i];
+    } else if (arg.startsWith('--proxy-file=')) {
+      opts.proxyFile = arg.slice('--proxy-file='.length);
+    } else if (arg === '--proxy' && argv[i + 1]) {
+      opts.proxies.push(argv[++i]);
+    } else if (arg.startsWith('--proxy=')) {
+      opts.proxies.push(arg.slice('--proxy='.length));
+    } else if (arg === '--default-protocol' && argv[i + 1]) {
+      opts.defaultProtocol = argv[++i].trim().toLowerCase();
+    } else if (arg.startsWith('--default-protocol=')) {
+      opts.defaultProtocol = arg.slice('--default-protocol='.length).trim().toLowerCase();
+    } else if (arg === '--max-proxy-failures' && argv[i + 1]) {
+      opts.maxProxyFailures = Math.max(1, parseInt(argv[++i], 10) || 3);
+    } else if (arg.startsWith('--max-proxy-failures=')) {
+      opts.maxProxyFailures = Math.max(1, parseInt(arg.slice('--max-proxy-failures='.length), 10) || 3);
+    } else if (arg === '--proxy-cooldown' && argv[i + 1]) {
+      opts.proxyCooldown = Math.max(1, parseInt(argv[++i], 10) || 10);
+    } else if (arg.startsWith('--proxy-cooldown=')) {
+      opts.proxyCooldown = Math.max(1, parseInt(arg.slice('--proxy-cooldown='.length), 10) || 10);
+    } else if (arg === '--help' || arg === '-h') {
+      opts.showHelp = true;
+    }
   }
+
+  return opts;
 }
 
-const provider = getProvider(options.source);
-const { ComicListScraper, ComicDetailScraper, ChapterScraper } = provider;
+function argsValue(v) {
+  return String(v || '').trim();
+}
+
+let options = parseCliArgs([]);
+let provider = null;
+let ComicListScraper = null;
+let ComicDetailScraper = null;
+let ChapterScraper = null;
 
 // =============================================
 // Statistics Tracking
@@ -202,6 +239,9 @@ async function processChapterImages(chapterId, chapterTarget, displayParam = cha
     logger.debug(`Saved ${result.inserted} images for ${displayParam}`);
     
   } catch (error) {
+    if (isProxyExhaustedError(error)) {
+      throw error;
+    }
     logger.warn(`Failed to process images for ${displayParam}: ${error.message}`);
     stats.images.failed++;
   }
@@ -319,6 +359,9 @@ async function updateComic(comic) {
             await delayBetweenChapters();
             
           } catch (error) {
+            if (isProxyExhaustedError(error)) {
+              throw error;
+            }
             stats.chapters.failed++;
           }
         }
@@ -331,6 +374,9 @@ async function updateComic(comic) {
     stats.comics.scanned++;
     
   } catch (error) {
+    if (isProxyExhaustedError(error)) {
+      throw error;
+    }
     logger.warn(`Failed to update comic ${comic.param}: ${error.message}`);
     stats.comics.failed++;
   }
@@ -340,15 +386,67 @@ async function updateComic(comic) {
 // Main Execution
 // =============================================
 
+function printHelp() {
+  console.log(`
+AF-Komik Periodic Scraper
+
+Usage:
+  node scrap-latest.js [options]
+
+Options:
+  --source <name>            Scraper source: ${getSupportedSources().join(' | ')} (default: ${DEFAULT_SOURCE})
+  --pages <n>                Number of pages to scan (default: ${config.limits.latestPageLimit})
+  --limit <n>                Maximum comics to process (default: ${config.limits.latestComicLimit})
+  --skip-images              Only update chapters, skip image scraping
+  --update-ongoing           Also check ongoing comics not recently scraped
+  --ongoing-limit <n>        How many ongoing comics to update (default: 50)
+  --ongoing-hours <n>        Update comics not scraped in N hours (default: 24)
+  --proxy-mode <mode>        ${ALLOWED_PROXY_MODES.join(' | ')} (default: off)
+  --proxy-file <path>        JSON runtime config or plain-text Webshare proxy list
+  --proxy <url>              Add proxy entry (repeatable; prefer --proxy-file for passwords)
+  --default-protocol <proto> Default protocol for bare Webshare ip:port:user:pass (default: http)
+  --max-proxy-failures <n>   Consecutive failures before cooldown/hot-swap (default: 3)
+  --proxy-cooldown <min>     Cooldown duration in minutes (default: 10)
+  --dry-run                  Parse but don't save to database
+  --help                     Show help
+  `);
+}
+
 async function main() {
+  options = parseCliArgs(process.argv.slice(2));
+  if (options.showHelp) {
+    printHelp();
+    process.exit(0);
+  }
+
+  let proxyManager;
+  try {
+    provider = getProvider(options.source);
+    ComicListScraper = provider.ComicListScraper;
+    ComicDetailScraper = provider.ComicDetailScraper;
+    ChapterScraper = provider.ChapterScraper;
+
+    proxyManager = loadProxyManagerFromOptions(options);
+    proxyManager.validateForBranches(1);
+  } catch (err) {
+    logger.error(`Configuration/proxy error: ${err.message}`);
+    logger.close();
+    process.exit(EXIT_CODE_ERROR);
+  }
+
+  const envUa = (process.env.SCRAPER_USER_AGENT || '').trim();
+  const userAgent = envUa || config.http.userAgent;
+
   logger.separator(`AF-KOMIK PERIODIC SCRAPER (${provider.label.toUpperCase()})`);
   logger.info(`Starting periodic update from source: ${options.source}...`);
+  logger.info(`Proxy mode: ${proxyManager.mode} (${proxyManager.entries.length} proxies configured)`);
   logger.info(`Options: source=${options.source}, pages=${options.pages}, limit=${options.limit}, dryRun=${options.dryRun}`);
   if (options.updateOngoing) {
     logger.info(`Ongoing update: limit=${options.ongoingLimit}, hours=${options.ongoingHours}`);
   }
   
   stats.startTime = new Date();
+  let exitCode = 0;
   
   try {
     // Initialize database connection
@@ -359,76 +457,60 @@ async function main() {
       // Run migrations to ensure schema is up to date
       await db.runMigrations();
     }
-    
-    // ========================================
-    // Phase 1: Get Latest Comics
-    // ========================================
-    
-    logger.separator('Phase 1: Scanning Latest Updates');
-    
-    const latestComics = await ComicListScraper.scrapeLatest(options.pages);
-    
-    // Apply limit
-    const comicsToProcess = latestComics.slice(0, options.limit);
-    
-    logger.info(`Found ${latestComics.length} comics, processing ${comicsToProcess.length}`);
-    
-    // ========================================
-    // Phase 2: Update Comics from Latest
-    // ========================================
-    
-    logger.separator('Phase 2: Updating Comics from Latest');
-    
-    const total = comicsToProcess.length;
-    
-    for (let i = 0; i < total; i++) {
-      const comic = comicsToProcess[i];
-      
-      logger.progress('Update', i + 1, total, comic.param);
-      
-      await updateComic(comic);
-      
-      // Delay between comics
-      if (i < total - 1) {
-        await delayBetweenComics();
-      }
-    }
-    
-    // ========================================
-    // Phase 3: Update Ongoing Comics (Optional)
-    // ========================================
-    
-    if (options.updateOngoing && !options.dryRun) {
-      logger.separator('Phase 3: Updating Ongoing Comics');
-      
-      // Get ongoing comics that haven't been scraped recently (scoped to selected source)
-      const ongoingComics = await ComicService.getOngoingNeedingUpdate(
-        options.ongoingLimit, 
-        options.ongoingHours,
-        options.source
-      );
-      
-      // Filter out comics we already processed
-      const processedKeys = new Set(comicsToProcess.map(c => getDetailTarget(c) || c.param));
-      const remainingOngoing = ongoingComics.filter(c => !processedKeys.has(getDetailTarget(c) || c.param));
-      
-      logger.info(`Found ${ongoingComics.length} ongoing comics needing update, ${remainingOngoing.length} not yet processed`);
-      
-      const ongoingTotal = remainingOngoing.length;
-      
-      for (let i = 0; i < ongoingTotal; i++) {
-        const comic = remainingOngoing[i];
-        
-        logger.progress('Ongoing', i + 1, ongoingTotal, comic.param);
-        
-        await updateComic(comic);
-        
-        // Delay between comics
-        if (i < ongoingTotal - 1) {
-          await delayBetweenComics();
+
+    let total = 0;
+    await runWithBranchContext(
+      { branchId: 1, proxyManager, userAgent },
+      async () => {
+        // ========================================
+        // Phase 1: Get Latest Comics
+        // ========================================
+        logger.separator('Phase 1: Scanning Latest Updates');
+        const latestComics = await ComicListScraper.scrapeLatest(options.pages);
+        const comicsToProcess = latestComics.slice(0, options.limit);
+        logger.info(`Found ${latestComics.length} comics, processing ${comicsToProcess.length}`);
+
+        // ========================================
+        // Phase 2: Update Comics from Latest
+        // ========================================
+        logger.separator('Phase 2: Updating Comics from Latest');
+        total = comicsToProcess.length;
+
+        for (let i = 0; i < total; i++) {
+          const comic = comicsToProcess[i];
+          logger.progress('Update', i + 1, total, comic.param);
+          await updateComic(comic);
+          if (i < total - 1) {
+            await delayBetweenComics();
+          }
+        }
+
+        // ========================================
+        // Phase 3: Update Ongoing Comics (Optional)
+        // ========================================
+        if (options.updateOngoing && !options.dryRun) {
+          logger.separator('Phase 3: Updating Ongoing Comics');
+          const ongoingComics = await ComicService.getOngoingNeedingUpdate(
+            options.ongoingLimit,
+            options.ongoingHours,
+            options.source
+          );
+          const processedKeys = new Set(comicsToProcess.map(c => getDetailTarget(c) || c.param));
+          const remainingOngoing = ongoingComics.filter(c => !processedKeys.has(getDetailTarget(c) || c.param));
+          logger.info(`Found ${ongoingComics.length} ongoing comics needing update, ${remainingOngoing.length} not yet processed`);
+
+          const ongoingTotal = remainingOngoing.length;
+          for (let i = 0; i < ongoingTotal; i++) {
+            const comic = remainingOngoing[i];
+            logger.progress('Ongoing', i + 1, ongoingTotal, comic.param);
+            await updateComic(comic);
+            if (i < ongoingTotal - 1) {
+              await delayBetweenComics();
+            }
+          }
         }
       }
-    }
+    );
     
     // ========================================
     // Phase 4: Summary
@@ -459,13 +541,18 @@ async function main() {
     const totalFailures = stats.comics.failed + stats.chapters.failed + stats.images.failed;
     if (totalFailures > total * 0.5) {
       logger.warn('High failure rate detected - check website accessibility');
-      process.exit(1);
+      exitCode = EXIT_CODE_ERROR;
     }
     
   } catch (error) {
-    logger.error(`Scraper failed: ${error.message}`);
-    logger.error(error.stack);
-    process.exit(1);
+    if (isProxyExhaustedError(error)) {
+      logger.error(`Proxy pool exhausted — halting safely without falling back to direct IP: ${error.message}`);
+      exitCode = EXIT_CODE_PROXY_HALT;
+    } else {
+      logger.error(`Scraper failed: ${error.message}`);
+      logger.error(error.stack);
+      exitCode = EXIT_CODE_ERROR;
+    }
   } finally {
     // Close database connection
     if (!options.dryRun) {
@@ -473,10 +560,16 @@ async function main() {
     }
     logger.close();
   }
+
+  process.exit(exitCode);
 }
 
-// Run the scraper
-main().catch(error => {
-  console.error('Fatal error:', error);
-  process.exit(1);
-});
+// Run the scraper when invoked directly
+if (require.main === module) {
+  main().catch(error => {
+    console.error('Fatal error:', error);
+    process.exit(EXIT_CODE_ERROR);
+  });
+}
+
+module.exports = { parseCliArgs };
