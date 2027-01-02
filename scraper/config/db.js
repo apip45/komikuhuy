@@ -281,6 +281,69 @@ const runMigrations = async () => {
       `);
       logger.info('chapter.source_id column added');
     }
+
+    // Add chapter.source column if missing
+    if (!chapterColumnNames.has('source')) {
+      logger.info('Adding source column to chapter table...');
+      await query(`
+        ALTER TABLE chapter
+        ADD COLUMN source VARCHAR(50) DEFAULT NULL
+        COMMENT 'Provider that supplied this chapter (e.g., komiku, shinigami)'
+        AFTER source_id
+      `);
+      logger.info('chapter.source column added');
+    }
+
+    // Add chapter.chapter_number column if missing
+    if (!chapterColumnNames.has('chapter_number')) {
+      logger.info('Adding chapter_number column to chapter table...');
+      await query(`
+        ALTER TABLE chapter
+        ADD COLUMN chapter_number DECIMAL(10,3) DEFAULT NULL
+        COMMENT 'Canonical numeric chapter number for cross-provider dedupe'
+        AFTER chapter_label
+      `);
+      logger.info('chapter.chapter_number column added');
+    }
+
+    // Ensure komik_source table exists (1 comic <-> N providers)
+    await query(`
+      CREATE TABLE IF NOT EXISTS komik_source (
+        id INT AUTO_INCREMENT PRIMARY KEY COMMENT 'Unique source mapping ID',
+        komik_id INT NOT NULL COMMENT 'Foreign key to komik table',
+        source VARCHAR(50) NOT NULL COMMENT 'Provider name (e.g., komiku, shinigami)',
+        source_id VARCHAR(255) NOT NULL COMMENT 'Provider external ID (slug for komiku, UUID for shinigami)',
+        source_url VARCHAR(1000) DEFAULT NULL COMMENT 'Optional canonical URL at provider',
+        is_primary TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1 = original/primary provider for this comic',
+        last_synced_at TIMESTAMP NULL DEFAULT NULL COMMENT 'Last successful sync timestamp from this provider',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+        CONSTRAINT fk_komik_source_komik
+          FOREIGN KEY (komik_id) REFERENCES komik(id)
+          ON DELETE CASCADE ON UPDATE CASCADE,
+
+        UNIQUE KEY uk_komik_source_ext (source, source_id),
+        UNIQUE KEY uk_komik_source_pair (komik_id, source),
+        INDEX idx_komik_source_komik (komik_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+      COMMENT='Maps one comic to multiple scraper providers'
+    `);
+
+    // Ensure chapter multi-provider indexes exist
+    const [chapterIndexes] = await (await getPool()).query(`
+      SELECT INDEX_NAME
+      FROM INFORMATION_SCHEMA.STATISTICS
+      WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'chapter'
+    `, [process.env.MYSQL_DATABASE]);
+    const chapterIndexNames = new Set(chapterIndexes.map(i => i.INDEX_NAME));
+
+    if (!chapterIndexNames.has('idx_chapter_komik_source')) {
+      await query('CREATE INDEX idx_chapter_komik_source ON chapter (komik_id, source)');
+    }
+    if (!chapterIndexNames.has('idx_chapter_komik_number')) {
+      await query('CREATE INDEX idx_chapter_komik_number ON chapter (komik_id, chapter_number)');
+    }
     
     logger.info('Database schema check complete');
     
