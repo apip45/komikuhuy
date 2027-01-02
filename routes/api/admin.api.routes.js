@@ -30,7 +30,8 @@ const { isAuthenticatedAPI, isAdminAPI } = require('../../middlewares');
 const { 
   AdminController, 
   UserAdminController, 
-  ScraperAdminController 
+  ScraperAdminController,
+  ComicAdminController
 } = require('../../controllers/admin');
 
 // Apply authentication and admin check to all routes
@@ -74,6 +75,65 @@ router.post('/users/:id/reset-password', UserAdminController.resetUserPassword.b
  * Toggle user active status
  */
 router.post('/users/:id/toggle-status', UserAdminController.toggleUserStatus.bind(UserAdminController));
+
+// ===========================================
+// Comic Management & Override Routes
+// (Keep static /bulk-override paths BEFORE /:param)
+// ===========================================
+
+/**
+ * GET /api/admin/comics
+ * List comics with search, filters, pagination, and linked sources
+ */
+router.get('/comics', ComicAdminController.listComics.bind(ComicAdminController));
+
+/**
+ * GET /api/admin/comics/bulk-override/status
+ * Get bulk provider override job status, breakdown, and checkpoints
+ */
+router.get('/comics/bulk-override/status', ComicAdminController.getBulkOverrideStatus.bind(ComicAdminController));
+
+/**
+ * POST /api/admin/comics/bulk-override
+ * Trigger bulk provider recovery job
+ */
+router.post('/comics/bulk-override', ComicAdminController.executeBulkOverride.bind(ComicAdminController));
+
+/**
+ * GET /api/admin/comics/:param
+ * Get comic detail, linked sources, and paginated chapters
+ */
+router.get('/comics/:param', ComicAdminController.getComicDetail.bind(ComicAdminController));
+
+/**
+ * PUT /api/admin/comics/:param
+ * Manually edit comic metadata/thumbnail fields
+ */
+router.put('/comics/:param', ComicAdminController.updateComic.bind(ComicAdminController));
+
+/**
+ * POST /api/admin/comics/:param/sources
+ * Manually link a secondary provider mapping
+ */
+router.post('/comics/:param/sources', ComicAdminController.linkComicSource.bind(ComicAdminController));
+
+/**
+ * DELETE /api/admin/comics/:param/sources/:source
+ * Unlink a secondary provider mapping
+ */
+router.delete('/comics/:param/sources/:source', ComicAdminController.unlinkComicSource.bind(ComicAdminController));
+
+/**
+ * POST /api/admin/comics/:param/override/preview
+ * Dry-run preview for single comic override
+ */
+router.post('/comics/:param/override/preview', ComicAdminController.previewComicOverride.bind(ComicAdminController));
+
+/**
+ * POST /api/admin/comics/:param/override
+ * Execute single comic override job in background
+ */
+router.post('/comics/:param/override', ComicAdminController.executeComicOverride.bind(ComicAdminController));
 
 // ===========================================
 // Scraper Routes

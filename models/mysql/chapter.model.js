@@ -361,6 +361,90 @@ const ChapterModel = {
       logger.error(`[CHAPTER_MODEL] getFirstChapter() - Error: ${error.message}`);
       throw error;
     }
+  },
+
+  /**
+   * List chapters for admin comic management with image counts and optional
+   * provider filter. Gracefully falls back when migration 005 columns are absent.
+   *
+   * @param {number} comicId
+   * @param {Object} options
+   * @returns {Promise<Array>}
+   */
+  async findByComicIdAdmin(comicId, { source = '', limit = 50, offset = 0 } = {}) {
+    const cleanSource = String(source || '').trim().toLowerCase();
+    const hasSourceFilter = cleanSource === 'komiku' || cleanSource === 'shinigami';
+
+    try {
+      const sourceClause = hasSourceFilter ? 'AND c.source = ?' : '';
+      const params = [comicId];
+      if (hasSourceFilter) params.push(cleanSource);
+      params.push(limit, offset);
+
+      const sql = `
+        SELECT
+          c.id, c.komik_id, c.param, c.source_id, c.source,
+          c.chapter_label, c.chapter_number, c.release_date, c.created_at,
+          (SELECT COUNT(*) FROM image i WHERE i.chapter_id = c.id) AS image_count
+        FROM chapter c
+        WHERE c.komik_id = ?
+          ${sourceClause}
+        ORDER BY c.chapter_number DESC, c.id DESC
+        LIMIT ? OFFSET ?
+      `;
+      return await query(sql, params);
+    } catch (error) {
+      if (error.code === 'ER_BAD_FIELD_ERROR') {
+        const fallbackSql = `
+          SELECT
+            c.id, c.komik_id, c.param,
+            c.chapter_label, c.release_date, c.created_at,
+            (SELECT COUNT(*) FROM image i WHERE i.chapter_id = c.id) AS image_count
+          FROM chapter c
+          WHERE c.komik_id = ?
+          ORDER BY c.id DESC
+          LIMIT ? OFFSET ?
+        `;
+        return await query(fallbackSql, [comicId, limit, offset]);
+      }
+      logger.error(`[CHAPTER_MODEL] findByComicIdAdmin() - Error: ${error.message}`);
+      throw error;
+    }
+  },
+
+  /**
+   * Count chapters for admin comic management with optional provider filter.
+   * Gracefully falls back when migration 005 columns are absent.
+   *
+   * @param {number} comicId
+   * @param {Object} options
+   * @returns {Promise<number>}
+   */
+  async countByComicIdAdmin(comicId, { source = '' } = {}) {
+    const cleanSource = String(source || '').trim().toLowerCase();
+    const hasSourceFilter = cleanSource === 'komiku' || cleanSource === 'shinigami';
+
+    try {
+      const sourceClause = hasSourceFilter ? 'AND source = ?' : '';
+      const params = [comicId];
+      if (hasSourceFilter) params.push(cleanSource);
+
+      const sql = `
+        SELECT COUNT(*) AS total
+        FROM chapter
+        WHERE komik_id = ?
+          ${sourceClause}
+      `;
+      const results = await query(sql, params);
+      return Number(results[0]?.total || 0);
+    } catch (error) {
+      if (error.code === 'ER_BAD_FIELD_ERROR') {
+        const fallback = await query('SELECT COUNT(*) AS total FROM chapter WHERE komik_id = ?', [comicId]);
+        return Number(fallback[0]?.total || 0);
+      }
+      logger.error(`[CHAPTER_MODEL] countByComicIdAdmin() - Error: ${error.message}`);
+      throw error;
+    }
   }
 };
 
