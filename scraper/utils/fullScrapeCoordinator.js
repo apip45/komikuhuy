@@ -556,7 +556,8 @@ const runFullScrapeCoordinator = async ({
       author: author || null,
       comicType: comicType || 'Manga',
       source: source || options.source,
-      sourceId: sourceId || null
+      sourceId: sourceId || null,
+      url: comicDetail.url || null
     });
 
     if (result.action === 'inserted') stats.comics.inserted++;
@@ -601,7 +602,7 @@ const runFullScrapeCoordinator = async ({
     }
 
     const scrapedList = Array.isArray(chapters) ? chapters : [];
-    const syncResult = await ChapterService.syncChapters(comicId, scrapedList);
+    const syncResult = await ChapterService.syncChapters(comicId, scrapedList, { source: options.source });
 
     stats.chapters.scraped += scrapedList.length;
     stats.chapters.inserted += syncResult.insertedCount || 0;
@@ -616,7 +617,7 @@ const runFullScrapeCoordinator = async ({
     if (!options.skipImages) {
       let imagelessChapters = [];
       if (typeof ChapterService.getChaptersWithoutImagesByComicId === 'function') {
-        imagelessChapters = await ChapterService.getChaptersWithoutImagesByComicId(comicId);
+        imagelessChapters = await ChapterService.getChaptersWithoutImagesByComicId(comicId, options.source);
       } else {
         imagelessChapters = Array.isArray(syncResult.insertedChapters) ? syncResult.insertedChapters : [];
       }

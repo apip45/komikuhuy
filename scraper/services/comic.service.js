@@ -21,6 +21,42 @@
 
 const db = require('../config/db');
 const logger = require('../config/logger');
+const { extractChapterNumber } = require('./chapter.service');
+
+const isEmptyField = (value) => value === null || value === undefined || String(value).trim() === '';
+
+const parseGenres = (raw) => {
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw || '[]');
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
+  }
+  return [];
+};
+
+const compareChapterLabels = (candidate, current) => {
+  if (isEmptyField(candidate)) return -1;
+  if (isEmptyField(current)) return 1;
+
+  const candNum = extractChapterNumber(String(candidate));
+  const currNum = extractChapterNumber(String(current));
+
+  if (candNum !== null && currNum !== null) {
+    if (candNum > currNum) return 1;
+    if (candNum < currNum) return -1;
+    return 0;
+  }
+
+  if (candNum !== null && currNum === null) {
+    return 1;
+  }
+
+  return 0;
+};
 
 /**
  * Comic service with database operations
@@ -74,6 +110,162 @@ const ComicService = {
       logger.error(`ComicService.getBySourceId failed: ${error.message}`, { source, sourceId });
       throw error;
     }
+  },
+
+  /**
+   * Link a comic row to a provider in komik_source (idempotent).
+   * Gracefully skips if the komik_source table is not migrated yet.
+   *
+   * @param {number} komikId
+   * @param {Object} meta
+   * @param {string} meta.source
+   * @param {string} meta.sourceId
+   * @param {string|null} [meta.sourceUrl=null]
+   * @param {boolean} [meta.isPrimary=false]
+   * @returns {Promise<{linked: boolean, reason?: string}>}
+   */
+  async linkSource(komikId, { source, sourceId, sourceUrl = null, isPrimary = false } = {}) {
+    if (!komikId || !source) {
+      return { linked: false, reason: 'missing_args' };
+    }
+    const cleanSource = String(source).trim().toLowerCase();
+    const cleanSourceId = (sourceId !== null && sourceId !== undefined && String(sourceId).trim() !== '')
+      ? String(sourceId).trim()
+      : null;
+
+    if (!cleanSourceId) {
+      return { linked: false, reason: 'missing_source_id' };
+    }
+
+    try {
+      const sql = `
+        INSERT INTO komik_source (komik_id, source, source_id, source_url, is_primary, last_synced_at)
+        VALUES (?, ?, ?, ?, ?, NOW())
+        ON DUPLICATE KEY UPDATE
+          source_id = VALUES(source_id),
+          source_url = COALESCE(VALUES(source_url), source_url),
+          is_primary = GREATEST(is_primary, VALUES(is_primary)),
+          last_synced_at = NOW()
+      `;
+      await db.insert(sql, [
+        komikId,
+        cleanSource,
+        cleanSourceId,
+        sourceUrl || null,
+        isPrimary ? 1 : 0
+      ]);
+      return { linked: true };
+    } catch (error) {
+      if (error.code === 'ER_NO_SUCH_TABLE' || error.code === 'ER_DUP_ENTRY') {
+        logger.debug(`ComicService.linkSource skipped (${error.code}) for comic ${komikId} [${cleanSource}]`);
+        return { linked: false, reason: error.code };
+      }
+      logger.error(`ComicService.linkSource failed: ${error.message}`, { komikId, source: cleanSource, sourceId: cleanSourceId });
+      throw error;
+    }
+  },
+
+  /**
+   * Get all provider mappings linked to a comic ID.
+   *
+   * @param {number} komikId
+   * @returns {Promise<Array>}
+   */
+  async getSourcesByComicId(komikId) {
+    if (!komikId) return [];
+    try {
+      const sql = `
+        SELECT id, komik_id, source, source_id, source_url, is_primary, last_synced_at, created_at, updated_at
+        FROM komik_source
+        WHERE komik_id = ?
+        ORDER BY is_primary DESC, id ASC
+      `;
+      return await db.query(sql, [komikId]);
+    } catch (error) {
+      if (error.code === 'ER_NO_SUCH_TABLE') {
+        return [];
+      }
+      logger.error(`ComicService.getSourcesByComicId failed: ${error.message}`, { komikId });
+      throw error;
+    }
+  },
+
+  /**
+   * Get a comic by provider mapping in komik_source.
+   *
+   * @param {string} source
+   * @param {string} sourceId
+   * @returns {Promise<Object|null>}
+   */
+  async getByKomikSource(source, sourceId) {
+    if (!source || !sourceId) return null;
+    const cleanSource = String(source).trim().toLowerCase();
+    const cleanSourceId = String(sourceId).trim();
+    try {
+      const sql = `
+        SELECT k.id, k.param, k.title, k.thumbnail, k.description, k.synopsis,
+               k.genres, k.latest_chapter, k.status, k.author, k.comic_type,
+               k.source, k.source_id, k.last_scraped, k.created_at, k.updated_at,
+               ks.is_primary AS matched_is_primary,
+               ks.source_url AS matched_source_url
+        FROM komik_source ks
+        INNER JOIN komik k ON k.id = ks.komik_id
+        WHERE ks.source = ? AND ks.source_id = ?
+        LIMIT 1
+      `;
+      const results = await db.query(sql, [cleanSource, cleanSourceId]);
+      return results.length > 0 ? results[0] : null;
+    } catch (error) {
+      if (error.code === 'ER_NO_SUCH_TABLE') {
+        return null;
+      }
+      logger.error(`ComicService.getByKomikSource failed: ${error.message}`, { source: cleanSource, sourceId: cleanSourceId });
+      throw error;
+    }
+  },
+
+  /**
+   * Find an existing comic across providers using:
+   * 1. komik_source (source, sourceId)
+   * 2. komik (source, source_id)
+   * 3. exact slug match komik.param
+   *
+   * @param {Object} lookup
+   * @param {string} [lookup.source='komiku']
+   * @param {string|null} [lookup.sourceId=null]
+   * @param {string|null} [lookup.param=null]
+   * @returns {Promise<{comic: Object, isPrimary: boolean, matchedBy: string}|null>}
+   */
+  async findExistingAcrossProviders({ source = 'komiku', sourceId = null, param = null } = {}) {
+    const cleanSource = String(source || 'komiku').trim().toLowerCase();
+    const cleanSourceId = (sourceId !== null && sourceId !== undefined && String(sourceId).trim() !== '')
+      ? String(sourceId).trim()
+      : null;
+    const cleanParam = param ? String(param).trim().toLowerCase() : null;
+
+    if (cleanSourceId) {
+      const viaMapping = await this.getByKomikSource(cleanSource, cleanSourceId);
+      if (viaMapping) {
+        const isPrimary = viaMapping.matched_is_primary === 1
+          || (viaMapping.source || 'komiku').toLowerCase() === cleanSource;
+        return { comic: viaMapping, isPrimary, matchedBy: 'komik_source' };
+      }
+
+      const viaComicSource = await this.getBySourceId(cleanSource, cleanSourceId);
+      if (viaComicSource) {
+        return { comic: viaComicSource, isPrimary: true, matchedBy: 'source_id' };
+      }
+    }
+
+    if (cleanParam) {
+      const viaParam = await this.getByParam(cleanParam);
+      if (viaParam) {
+        const isPrimary = (viaParam.source || 'komiku').toLowerCase() === cleanSource;
+        return { comic: viaParam, isPrimary, matchedBy: 'param' };
+      }
+    }
+
+    return null;
   },
 
   /**
@@ -167,11 +359,9 @@ const ComicService = {
   async insert(comic) {
     let param = comic.param;
     try {
-      const source = comic.source || 'komiku';
+      const source = String(comic.source || 'komiku').trim().toLowerCase();
       const sourceId = comic.sourceId || comic.source_id || null;
-      param = source !== 'komiku'
-        ? await this.resolveUniqueParam(comic.param, source, sourceId)
-        : comic.param;
+      param = comic.param;
 
       // Convert genres array to JSON string if needed
       const genresJson = Array.isArray(comic.genres) 
@@ -198,6 +388,15 @@ const ComicService = {
         source,
         sourceId
       ]);
+
+      if (result.insertId) {
+        await this.linkSource(result.insertId, {
+          source,
+          sourceId: sourceId || param,
+          sourceUrl: comic.url || null,
+          isPrimary: true
+        });
+      }
       
       logger.info(`Comic inserted: ${param} [${source}] (ID: ${result.insertId})`);
       return { ...result, param };
@@ -303,78 +502,111 @@ const ComicService = {
   },
   
   /**
-   * Insert or update a comic (upsert)
-   * Inserts if not exists, updates if exists
+   * Insert or update a comic (upsert) with cross-provider unification.
+   * Primary provider stays fixed to the first provider that inserted the comic;
+   * secondary providers link via komik_source and only fill empty metadata / advance latest_chapter.
    * 
    * @param {Object} comic - Comic data
    * @returns {Promise<Object>} Result with action taken
    */
   async upsert(comic) {
     try {
-      const source = comic.source || 'komiku';
+      const source = String(comic.source || 'komiku').trim().toLowerCase();
       const sourceId = comic.sourceId || comic.source_id || null;
 
-      let existing = null;
-      if (sourceId) {
-        existing = await this.getBySourceId(source, sourceId);
+      const found = await this.findExistingAcrossProviders({
+        source,
+        sourceId,
+        param: comic.param
+      });
+
+      if (found) {
+        const updateResult = await this.smartUpdate(
+          found.comic,
+          { ...comic, source, sourceId },
+          {
+            isPrimary: found.isPrimary,
+            source,
+            sourceId,
+            sourceUrl: comic.url || null
+          }
+        );
+
+        return {
+          action: updateResult.updated ? 'updated' : 'unchanged',
+          id: found.comic.id,
+          param: found.comic.param,
+          isPrimary: found.isPrimary,
+          changes: updateResult.changes
+        };
       }
-      if (!existing && source === 'komiku') {
-        const candidate = await this.getByParam(comic.param);
-        if (candidate && (!candidate.source || candidate.source === source)) {
-          existing = candidate;
+
+      const result = await this.insert({ ...comic, source, sourceId });
+      if (result.duplicate || !result.insertId) {
+        const recovered = await this.findExistingAcrossProviders({
+          source,
+          sourceId,
+          param: result.param || comic.param
+        });
+        if (recovered) {
+          await this.linkSource(recovered.comic.id, {
+            source,
+            sourceId: sourceId || recovered.comic.param,
+            sourceUrl: comic.url || null,
+            isPrimary: recovered.isPrimary
+          });
+          logger.debug(`Recovered concurrently inserted comic: ${recovered.comic.param} (ID: ${recovered.comic.id})`);
+          return {
+            action: 'unchanged',
+            id: recovered.comic.id,
+            param: recovered.comic.param,
+            isPrimary: recovered.isPrimary,
+            duplicateRecovered: true
+          };
         }
       }
-      
-      if (existing) {
-        // Check if update is needed - compare all relevant fields
-        const existingGenres = typeof existing.genres === 'string' 
-          ? JSON.parse(existing.genres || '[]') 
-          : existing.genres || [];
-        const comicGenres = comic.genres || [];
-        const genresChanged = JSON.stringify([...existingGenres].sort()) !== JSON.stringify([...comicGenres].sort());
-        
-        const needsUpdate = 
-          (comic.title && comic.title !== existing.title) ||
-          (comic.thumbnail && comic.thumbnail !== existing.thumbnail) ||
-          (comic.description && comic.description !== existing.description) ||
-          (comic.synopsis && comic.synopsis !== existing.synopsis) ||
-          (comic.latestChapter && comic.latestChapter !== existing.latest_chapter) ||
-          (comic.status && comic.status !== existing.status) ||
-          (comic.author && comic.author !== existing.author) ||
-          (comic.comicType && comic.comicType !== existing.comic_type) ||
-          (sourceId && sourceId !== existing.source_id) ||
-          genresChanged;
-        
-        if (needsUpdate) {
-          await this.update(existing.param, { ...comic, source, sourceId, markScraped: true });
-          return { action: 'updated', id: existing.id, param: existing.param };
-        }
-        
-        // Just mark as scraped even if no changes
-        await this.update(existing.param, { markScraped: true });
-        return { action: 'unchanged', id: existing.id, param: existing.param };
-      } else {
-        const result = await this.insert({ ...comic, source, sourceId });
-        if (result.duplicate || !result.insertId) {
-          let recovered = null;
-          if (sourceId) {
-            recovered = await this.getBySourceId(source, sourceId);
-          }
-          if (!recovered) {
-            recovered = await this.getByParam(result.param || comic.param);
-          }
-          if (recovered) {
-            logger.debug(`Recovered concurrently inserted comic: ${recovered.param} (ID: ${recovered.id})`);
-            return { action: 'unchanged', id: recovered.id, param: recovered.param, duplicateRecovered: true };
-          }
-        }
-        return { action: 'inserted', id: result.insertId, param: result.param || comic.param };
-      }
+
+      return {
+        action: 'inserted',
+        id: result.insertId,
+        param: result.param || comic.param,
+        isPrimary: true
+      };
       
     } catch (error) {
       logger.error(`ComicService.upsert failed: ${error.message}`, { param: comic.param });
       throw error;
     }
+  },
+
+  /**
+   * Advance latest_chapter only if the candidate label is strictly higher numerically
+   * (or when current latest_chapter is empty).
+   *
+   * @param {number|null} comicId
+   * @param {string|null} comicParam
+   * @param {string} candidateLabel
+   * @returns {Promise<{updated: boolean, latestChapter?: string}>}
+   */
+  async updateLatestChapterIfHigher(comicId, comicParam, candidateLabel) {
+    if (isEmptyField(candidateLabel) || (!comicId && !comicParam)) {
+      return { updated: false };
+    }
+
+    const existing = comicId
+      ? await this.getById(comicId)
+      : await this.getByParam(comicParam);
+
+    if (!existing) {
+      return { updated: false };
+    }
+
+    if (compareChapterLabels(candidateLabel, existing.latest_chapter) > 0) {
+      await this.update(existing.param, { latestChapter: candidateLabel });
+      return { updated: true, latestChapter: candidateLabel };
+    }
+
+    return { updated: false, latestChapter: existing.latest_chapter };
   },
   
   /**
@@ -467,75 +699,139 @@ const ComicService = {
   },
   
   /**
-   * Smart update - compares and only updates changed fields
-   * Returns which fields were actually updated
+   * Smart update - compares and only updates changed fields.
+   * Respects primary vs secondary provider ownership:
+   * - Primary: updates changed fields (never downgrades latest_chapter numerically)
+   * - Secondary: never touches komik.source/source_id, only fills empty metadata
+   *   and advances latest_chapter if strictly higher.
    * 
    * @param {Object} existing - Existing comic from database
    * @param {Object} scraped - Freshly scraped comic data
+   * @param {Object} [opts={}] - Ownership & mapping options
    * @returns {Promise<Object>} Result with changed fields
    */
-  async smartUpdate(existing, scraped) {
+  async smartUpdate(existing, scraped, opts = {}) {
     try {
+      const existingSource = String(existing.source || 'komiku').trim().toLowerCase();
+      const incomingSource = String(scraped.source || opts.source || existingSource).trim().toLowerCase();
+      const incomingSourceId = scraped.sourceId
+        || scraped.source_id
+        || opts.sourceId
+        || (incomingSource === existingSource ? existing.source_id : null)
+        || existing.param;
+      const isPrimary = opts.isPrimary !== undefined
+        ? Boolean(opts.isPrimary)
+        : (existingSource === incomingSource);
+
+      await this.linkSource(existing.id, {
+        source: incomingSource,
+        sourceId: incomingSourceId,
+        sourceUrl: scraped.url || opts.sourceUrl || null,
+        isPrimary
+      });
+
       const changes = {};
       let hasChanges = false;
-      
-      // Compare each field and collect changes
-      if (scraped.title && scraped.title !== existing.title) {
-        changes.title = scraped.title;
-        hasChanges = true;
+      const existingGenres = parseGenres(existing.genres);
+      const scrapedGenres = parseGenres(scraped.genres);
+
+      if (isPrimary) {
+        if (scraped.title && scraped.title !== existing.title) {
+          changes.title = scraped.title;
+          hasChanges = true;
+        }
+        if (scraped.thumbnail && scraped.thumbnail !== existing.thumbnail) {
+          changes.thumbnail = scraped.thumbnail;
+          hasChanges = true;
+        }
+        if (scraped.description && scraped.description !== existing.description) {
+          changes.description = scraped.description;
+          hasChanges = true;
+        }
+        if (scraped.synopsis && scraped.synopsis !== existing.synopsis) {
+          changes.synopsis = scraped.synopsis;
+          hasChanges = true;
+        }
+        if (
+          scraped.latestChapter
+          && scraped.latestChapter !== existing.latest_chapter
+          && compareChapterLabels(scraped.latestChapter, existing.latest_chapter) >= 0
+        ) {
+          changes.latestChapter = scraped.latestChapter;
+          hasChanges = true;
+        }
+        if (scraped.status && scraped.status !== existing.status) {
+          changes.status = scraped.status;
+          hasChanges = true;
+        }
+        if (scraped.author && scraped.author !== existing.author) {
+          changes.author = scraped.author;
+          hasChanges = true;
+        }
+        if (scraped.comicType && scraped.comicType !== existing.comic_type) {
+          changes.comicType = scraped.comicType;
+          hasChanges = true;
+        }
+        if (incomingSourceId && incomingSource === existingSource && incomingSourceId !== existing.source_id) {
+          changes.sourceId = incomingSourceId;
+          hasChanges = true;
+        }
+
+        if (JSON.stringify([...existingGenres].sort()) !== JSON.stringify([...scrapedGenres].sort())) {
+          changes.genres = scrapedGenres;
+          hasChanges = true;
+        }
+
+        changes.markScraped = true;
+
+        if (hasChanges) {
+          await this.update(existing.param, changes);
+          const changedKeys = Object.keys(changes).filter(k => k !== 'markScraped');
+          logger.info(`Smart update for ${existing.param}: ${changedKeys.join(', ')}`);
+          return { updated: true, changes: changedKeys, isPrimary: true };
+        }
+
+        await this.update(existing.param, { markScraped: true });
+        return { updated: false, changes: [], isPrimary: true };
       }
-      if (scraped.thumbnail && scraped.thumbnail !== existing.thumbnail) {
+
+      // Secondary provider: never touch komik.source/source_id; fill empty metadata only
+      if (isEmptyField(existing.thumbnail) && !isEmptyField(scraped.thumbnail)) {
         changes.thumbnail = scraped.thumbnail;
         hasChanges = true;
       }
-      if (scraped.description && scraped.description !== existing.description) {
+      if (isEmptyField(existing.description) && !isEmptyField(scraped.description)) {
         changes.description = scraped.description;
         hasChanges = true;
       }
-      if (scraped.synopsis && scraped.synopsis !== existing.synopsis) {
+      if (isEmptyField(existing.synopsis) && !isEmptyField(scraped.synopsis)) {
         changes.synopsis = scraped.synopsis;
         hasChanges = true;
       }
-      if (scraped.latestChapter && scraped.latestChapter !== existing.latest_chapter) {
-        changes.latestChapter = scraped.latestChapter;
-        hasChanges = true;
-      }
-      if (scraped.status && scraped.status !== existing.status) {
-        changes.status = scraped.status;
-        hasChanges = true;
-      }
-      if (scraped.author && scraped.author !== existing.author) {
+      if (isEmptyField(existing.author) && !isEmptyField(scraped.author)) {
         changes.author = scraped.author;
         hasChanges = true;
       }
-      if (scraped.comicType && scraped.comicType !== existing.comic_type) {
-        changes.comicType = scraped.comicType;
-        hasChanges = true;
-      }
-      
-      // Compare genres (JSON comparison)
-      const existingGenres = typeof existing.genres === 'string' 
-        ? JSON.parse(existing.genres || '[]') 
-        : existing.genres || [];
-      const scrapedGenres = scraped.genres || [];
-      
-      if (JSON.stringify(existingGenres.sort()) !== JSON.stringify(scrapedGenres.sort())) {
+      if (existingGenres.length === 0 && scrapedGenres.length > 0) {
         changes.genres = scrapedGenres;
         hasChanges = true;
       }
-      
-      // Always mark as scraped
-      changes.markScraped = true;
-      
+      if (
+        !isEmptyField(scraped.latestChapter)
+        && compareChapterLabels(scraped.latestChapter, existing.latest_chapter) > 0
+      ) {
+        changes.latestChapter = scraped.latestChapter;
+        hasChanges = true;
+      }
+
       if (hasChanges) {
         await this.update(existing.param, changes);
-        logger.info(`Smart update for ${existing.param}: ${Object.keys(changes).filter(k => k !== 'markScraped').join(', ')}`);
-        return { updated: true, changes: Object.keys(changes).filter(k => k !== 'markScraped') };
-      } else {
-        // Just update last_scraped
-        await this.update(existing.param, { markScraped: true });
-        return { updated: false, changes: [] };
+        const changedKeys = Object.keys(changes);
+        logger.info(`Secondary sync update for ${existing.param} [${incomingSource}]: ${changedKeys.join(', ')}`);
+        return { updated: true, changes: changedKeys, isPrimary: false };
       }
+
+      return { updated: false, changes: [], isPrimary: false };
       
     } catch (error) {
       logger.error(`ComicService.smartUpdate failed: ${error.message}`, { param: existing.param });

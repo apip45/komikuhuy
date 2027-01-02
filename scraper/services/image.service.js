@@ -217,6 +217,66 @@ const ImageService = {
   },
   
   /**
+   * Atomically replace all images for a chapter (Scrape-Before-Delete).
+   * Refuses empty image arrays so existing readable images are never wiped out.
+   *
+   * @param {number} chapterId - Chapter database ID
+   * @param {Array<string>} imageUrls - Non-empty ordered list of image URLs
+   * @param {Object} [opts={}] - Optional chapter provider metadata to fill if NULL
+   * @param {string|null} [opts.source=null]
+   * @param {string|null} [opts.sourceId=null]
+   * @returns {Promise<{deleted: number, inserted: number, chapterId: number}>}
+   */
+  async replaceChapterImages(chapterId, imageUrls, { source = null, sourceId = null } = {}) {
+    if (!chapterId) {
+      throw new Error('chapterId is required for replaceChapterImages');
+    }
+
+    const urls = Array.isArray(imageUrls) ? imageUrls.filter(u => typeof u === 'string' && u.trim() !== '') : [];
+    if (urls.length === 0) {
+      throw new Error('Cannot replace chapter images with an empty list');
+    }
+
+    try {
+      const CHUNK_SIZE = 100;
+      const summary = await db.transaction(async (connection) => {
+        const [delRes] = await connection.execute('DELETE FROM image WHERE chapter_id = ?', [chapterId]);
+        const deleted = (delRes && typeof delRes.affectedRows === 'number') ? delRes.affectedRows : 0;
+
+        let inserted = 0;
+        for (let offset = 0; offset < urls.length; offset += CHUNK_SIZE) {
+          const chunk = urls.slice(offset, offset + CHUNK_SIZE);
+          const placeholders = chunk.map(() => '(?, ?, ?)').join(', ');
+          const params = [];
+
+          for (let i = 0; i < chunk.length; i++) {
+            params.push(chapterId, offset + i + 1, chunk[i]);
+          }
+
+          const sql = `INSERT INTO image (chapter_id, page_number, image_url) VALUES ${placeholders}`;
+          const [insRes] = await connection.execute(sql, params);
+          inserted += (insRes && typeof insRes.affectedRows === 'number') ? insRes.affectedRows : 0;
+        }
+
+        if (source !== null || sourceId !== null) {
+          await connection.execute(
+            'UPDATE chapter SET source = COALESCE(?, source), source_id = COALESCE(?, source_id) WHERE id = ?',
+            [source, sourceId, chapterId]
+          );
+        }
+
+        return { deleted, inserted };
+      });
+
+      logger.info(`Replaced images for chapter ${chapterId}: deleted=${summary.deleted}, inserted=${summary.inserted}`);
+      return { ...summary, chapterId };
+    } catch (error) {
+      logger.error(`ImageService.replaceChapterImages failed: ${error.message}`, { chapterId });
+      throw error;
+    }
+  },
+
+  /**
    * Delete all images for a chapter
    * Useful for re-scraping
    * 

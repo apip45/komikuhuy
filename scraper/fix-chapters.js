@@ -134,16 +134,33 @@ async function fixComicChapters(comic) {
       return { missing: 0, inserted: 0 };
     }
     
-    // Get existing chapters from database
-    const existingParams = await ChapterService.getParamsByComicId(id);
-    const existingSourceIds = await ChapterService.getSourceIdsByComicId(id);
-    const existingCount = existingParams.size;
+    // Get existing chapters from database across providers
+    const existingKeys = await ChapterService.getExistingChapterKeys(id);
+    const existingCount = existingKeys.count;
     const scrapedCount = detail.chapters.length;
+
+    const seenParams = new Set();
+    const seenSourceIds = new Set();
+    const seenNumbers = new Set();
     
-    // Find missing chapters (matching by param or external source_id)
+    // Find missing chapters (matching by param, external source_id, or canonical chapter_number)
     const missingChapters = detail.chapters.filter(ch => {
-      if (existingParams.has(ch.param)) return false;
-      if (ch.sourceId && existingSourceIds.has(ch.sourceId)) return false;
+      if (!ch || !ch.param) return false;
+      const chSourceId = ch.sourceId || ch.source_id || null;
+      const chNum = ChapterService.extractChapterNumber(
+        ch.label,
+        ch.param,
+        ch.number ?? ch.chapterNumber ?? ch.chapter_number ?? null
+      );
+      const chNumKey = ChapterService.toChapterNumberKey(chNum);
+
+      if (existingKeys.params.has(ch.param) || seenParams.has(ch.param)) return false;
+      if (chSourceId && (existingKeys.sourceIds.has(chSourceId) || seenSourceIds.has(chSourceId))) return false;
+      if (chNumKey !== null && (existingKeys.numbers.has(chNumKey) || seenNumbers.has(chNumKey))) return false;
+
+      seenParams.add(ch.param);
+      if (chSourceId) seenSourceIds.add(chSourceId);
+      if (chNumKey !== null) seenNumbers.add(chNumKey);
       return true;
     });
     
@@ -174,6 +191,8 @@ async function fixComicChapters(comic) {
           comicId: id,
           param: chapter.param,
           sourceId: chapter.sourceId || null,
+          source: chapter.source || source,
+          number: chapter.number ?? chapter.chapterNumber ?? chapter.chapter_number ?? null,
           label: chapter.label,
           releaseDate: chapter.releaseDate
         });

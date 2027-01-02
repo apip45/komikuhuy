@@ -218,36 +218,41 @@ async function scrapeSingleComic(comicParam, options = {}) {
 
     if (!dryRun) {
       try {
-        let existingComic = null;
-        if (comicSourceId) {
-          existingComic = await ComicService.getBySourceId(comicSource, comicSourceId);
-        }
-        if (!existingComic && comicSource === 'komiku') {
-          const candidate = await ComicService.getByParam(comicData.param);
-          if (candidate && (!candidate.source || candidate.source === comicSource)) {
-            existingComic = candidate;
-          }
-        }
+        const found = await ComicService.findExistingAcrossProviders({
+          source: comicSource,
+          sourceId: comicSourceId,
+          param: comicData.param
+        });
 
-        if (existingComic) {
-          await ComicService.update(existingComic.param, {
-            title: comicData.title,
-            thumbnail: comicData.thumbnail,
-            description: comicData.description,
-            synopsis: comicData.synopsis,
-            genres: comicData.genres,
-            latestChapter: comicData.latestChapter,
-            status: comicData.status,
-            author: comicData.author,
-            comicType: comicData.comicType,
-            source: comicSource,
-            sourceId: comicSourceId,
-            markScraped: true
-          });
+        if (found) {
+          const existingComic = found.comic;
+          await ComicService.smartUpdate(
+            existingComic,
+            {
+              title: comicData.title,
+              thumbnail: comicData.thumbnail,
+              description: comicData.description,
+              synopsis: comicData.synopsis,
+              genres: comicData.genres,
+              latestChapter: comicData.latestChapter,
+              status: comicData.status,
+              author: comicData.author,
+              comicType: comicData.comicType,
+              source: comicSource,
+              sourceId: comicSourceId,
+              url: comicData.url || null
+            },
+            {
+              isPrimary: found.isPrimary,
+              source: comicSource,
+              sourceId: comicSourceId,
+              sourceUrl: comicData.url || null
+            }
+          );
 
           comicId = existingComic.id;
           stats.comic.updated++;
-          logger.info(`✓ Updated comic in database: ${existingComic.param} (ID: ${comicId})`);
+          logger.info(`✓ Updated comic in database (${found.isPrimary ? 'primary' : 'secondary'}): ${existingComic.param} (ID: ${comicId})`);
         } else {
           const insertResult = await ComicService.insert({
             param: comicData.param,
@@ -261,7 +266,8 @@ async function scrapeSingleComic(comicParam, options = {}) {
             author: comicData.author,
             comicType: comicData.comicType,
             source: comicSource,
-            sourceId: comicSourceId
+            sourceId: comicSourceId,
+            url: comicData.url || null
           });
 
           comicId = insertResult.insertId;
@@ -291,10 +297,17 @@ async function scrapeSingleComic(comicParam, options = {}) {
     } else {
       logger.info(`\n[2/3] Processing ${comicData.chapters.length} chapters`);
 
+      const existingKeys = !dryRun
+        ? await ChapterService.getExistingChapterKeys(comicId)
+        : null;
+
       for (let i = 0; i < comicData.chapters.length; i++) {
         const chapterInfo = comicData.chapters[i];
         const chapterNum = i + 1;
         const chapterTarget = getChapterTarget(chapterInfo);
+        const explicitChNumber = chapterInfo.number ?? chapterInfo.chapterNumber ?? chapterInfo.chapter_number ?? null;
+        const canonicalChNumber = ChapterService.extractChapterNumber(chapterInfo.label, chapterInfo.param, explicitChNumber);
+        const canonicalChKey = ChapterService.toChapterNumberKey(canonicalChNumber);
 
         logger.info(`\n  [${chapterNum}/${comicData.chapters.length}] ${chapterInfo.label} (${chapterInfo.param})`);
 
@@ -302,11 +315,14 @@ async function scrapeSingleComic(comicParam, options = {}) {
           let existingChapter = null;
 
           if (!dryRun) {
-            if (chapterInfo.sourceId) {
+            if (chapterInfo.sourceId && existingKeys.sourceIds.has(chapterInfo.sourceId)) {
               existingChapter = await ChapterService.getBySourceId(comicId, chapterInfo.sourceId);
             }
-            if (!existingChapter) {
+            if (!existingChapter && existingKeys.params.has(chapterInfo.param)) {
               existingChapter = await ChapterService.getByParam(comicId, chapterInfo.param);
+            }
+            if (!existingChapter && canonicalChKey !== null && existingKeys.numbers.has(canonicalChKey)) {
+              existingChapter = await ChapterService.getByChapterNumber(comicId, canonicalChNumber);
             }
 
             if (existingChapter) {
@@ -321,6 +337,11 @@ async function scrapeSingleComic(comicParam, options = {}) {
               if (existingImages && existingImages.length > 0) {
                 stats.images.skipped += existingImages.length;
                 logger.info(`    ↷ Chapter has ${existingImages.length} images, skipping`);
+                continue;
+              }
+
+              if (existingChapter.source && existingChapter.source !== comicSource) {
+                logger.info(`    ↷ Existing imageless chapter belongs to "${existingChapter.source}", skipping backfill from "${comicSource}"`);
                 continue;
               }
 
@@ -361,6 +382,8 @@ async function scrapeSingleComic(comicParam, options = {}) {
                 comicId,
                 param: chapterInfo.param,
                 sourceId: chapterInfo.sourceId || null,
+                source: comicSource,
+                number: explicitChNumber,
                 label: chapterInfo.label,
                 releaseDate: chapterInfo.releaseDate || new Date()
               });
@@ -370,6 +393,9 @@ async function scrapeSingleComic(comicParam, options = {}) {
                 const retryExisting = await ChapterService.getByParam(comicId, chapterInfo.param);
                 chapterId = retryExisting ? retryExisting.id : null;
               } else {
+                existingKeys.params.add(chapterInfo.param);
+                if (chapterInfo.sourceId) existingKeys.sourceIds.add(chapterInfo.sourceId);
+                if (canonicalChKey !== null) existingKeys.numbers.add(canonicalChKey);
                 stats.chapters.inserted++;
                 logger.info(`    ✓ Inserted chapter (ID: ${chapterId})`);
               }
