@@ -24,9 +24,19 @@ const path = require('path');
 // Load environment variables
 require('dotenv').config({ path: path.resolve(__dirname, '../.env') });
 
+const config = require('./config/scraper.config');
 const logger = require('./config/logger');
 const db = require('./config/db');
 const { delayBetweenChapters } = require('./utils/delay');
+const { runWithBranchContext } = require('./utils/branchContext');
+const { loadProxyManagerFromOptions } = require('./scrap-all');
+const { ALLOWED_PROXY_MODES } = require('./utils/proxyManager');
+const {
+  EXIT_CODE_ERROR,
+  EXIT_CODE_PROXY_HALT
+} = require('./utils/fullScrapeCoordinator');
+
+const isProxyExhaustedError = (err) => Boolean(err && (err.isProxyExhausted || err.code === 'PROXY_EXHAUSTED'));
 
 // Provider factory
 const {
@@ -57,11 +67,17 @@ Arguments:
                       existing DB slug, or search query
 
 Options:
-  --source <name>     Scraper source: ${getSupportedSources().join(' | ')} (default: ${DEFAULT_SOURCE})
-  --skip-chapters     Only scrape comic metadata, skip chapters
-  --skip-images       Only scrape comics and chapters, skip images
-  --dry-run           Parse but don't save to database
-  --help              Show this help
+  --source <name>            Scraper source: ${getSupportedSources().join(' | ')} (default: ${DEFAULT_SOURCE})
+  --skip-chapters            Only scrape comic metadata, skip chapters
+  --skip-images              Only scrape comics and chapters, skip images
+  --proxy-mode <mode>        ${ALLOWED_PROXY_MODES.join(' | ')} (default: off)
+  --proxy-file <path>        JSON runtime config or plain-text Webshare proxy list
+  --proxy <url>              Add proxy entry (repeatable; prefer --proxy-file for passwords)
+  --default-protocol <proto> Default protocol for bare Webshare ip:port:user:pass (default: http)
+  --max-proxy-failures <n>   Consecutive failures before cooldown/hot-swap (default: 3)
+  --proxy-cooldown <min>     Cooldown duration in minutes (default: 10)
+  --dry-run                  Parse but don't save to database
+  --help                     Show this help
 
 Examples:
   node scrap-single.js one-piece
@@ -76,6 +92,13 @@ Examples:
   let skipChapters = false;
   let skipImages = false;
   let dryRun = false;
+  let proxyMode = 'off';
+  let branchesPerProxy = 1;
+  let proxyFile = null;
+  const proxies = [];
+  let defaultProtocol = 'http';
+  let maxProxyFailures = 3;
+  let proxyCooldown = 10;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -89,6 +112,30 @@ Examples:
       skipImages = true;
     } else if (arg === '--dry-run') {
       dryRun = true;
+    } else if (arg === '--proxy-mode' && argv[i + 1]) {
+      proxyMode = argv[++i].trim().toLowerCase();
+    } else if (arg.startsWith('--proxy-mode=')) {
+      proxyMode = arg.slice('--proxy-mode='.length).trim().toLowerCase();
+    } else if (arg === '--proxy-file' && argv[i + 1]) {
+      proxyFile = argv[++i];
+    } else if (arg.startsWith('--proxy-file=')) {
+      proxyFile = arg.slice('--proxy-file='.length);
+    } else if (arg === '--proxy' && argv[i + 1]) {
+      proxies.push(argv[++i]);
+    } else if (arg.startsWith('--proxy=')) {
+      proxies.push(arg.slice('--proxy='.length));
+    } else if (arg === '--default-protocol' && argv[i + 1]) {
+      defaultProtocol = argv[++i].trim().toLowerCase();
+    } else if (arg.startsWith('--default-protocol=')) {
+      defaultProtocol = arg.slice('--default-protocol='.length).trim().toLowerCase();
+    } else if (arg === '--max-proxy-failures' && argv[i + 1]) {
+      maxProxyFailures = Math.max(1, parseInt(argv[++i], 10) || 3);
+    } else if (arg.startsWith('--max-proxy-failures=')) {
+      maxProxyFailures = Math.max(1, parseInt(arg.slice('--max-proxy-failures='.length), 10) || 3);
+    } else if (arg === '--proxy-cooldown' && argv[i + 1]) {
+      proxyCooldown = Math.max(1, parseInt(argv[++i], 10) || 10);
+    } else if (arg.startsWith('--proxy-cooldown=')) {
+      proxyCooldown = Math.max(1, parseInt(arg.slice('--proxy-cooldown='.length), 10) || 10);
     } else if (!arg.startsWith('--') && !comicParam) {
       comicParam = arg;
     }
@@ -108,7 +155,14 @@ Examples:
     comicParam,
     skipChapters,
     skipImages,
-    dryRun
+    dryRun,
+    proxyMode,
+    branchesPerProxy,
+    proxyFile,
+    proxies,
+    defaultProtocol,
+    maxProxyFailures,
+    proxyCooldown
   };
 }
 
@@ -160,10 +214,16 @@ async function scrapeSingleComic(comicParam, options = {}) {
   const provider = getProvider(source);
   const { ComicDetailScraper, ChapterScraper } = provider;
 
+  const proxyManager = options.proxyManager || loadProxyManagerFromOptions(options);
+  proxyManager.validateForBranches(1);
+  const envUa = (process.env.SCRAPER_USER_AGENT || '').trim();
+  const userAgent = envUa || config.http.userAgent;
+
   logger.info('============================================');
   logger.info('Single Comic Scraper Started');
   logger.info(`Source: ${provider.label} (${source})`);
   logger.info(`Target: ${comicParam}`);
+  logger.info(`Proxy mode: ${proxyManager.mode} (${proxyManager.entries.length} proxies configured)`);
   logger.info(`Options: skipChapters=${skipChapters}, skipImages=${skipImages}, dryRun=${dryRun}`);
   logger.info('============================================');
 
@@ -180,6 +240,9 @@ async function scrapeSingleComic(comicParam, options = {}) {
       await db.runMigrations();
     }
 
+    return await runWithBranchContext(
+      { branchId: 1, proxyManager, userAgent },
+      async () => {
     // ========================================
     // STEP 1: Resolve target & scrape detail
     // ========================================
@@ -204,6 +267,9 @@ async function scrapeSingleComic(comicParam, options = {}) {
       logger.info(`  Slug: ${comicData.param}`);
       logger.info(`  Chapters found: ${comicData.chapters ? comicData.chapters.length : 0}`);
     } catch (error) {
+      if (isProxyExhaustedError(error)) {
+        throw error;
+      }
       logger.error(`Failed to scrape comic ${comicParam}: ${error.message}`);
       stats.comic.failed++;
       return stats;
@@ -366,6 +432,9 @@ async function scrapeSingleComic(comicParam, options = {}) {
 
               logger.info(`    ✓ Scraped ${chapterData.images.length} images`);
             } catch (error) {
+              if (isProxyExhaustedError(error)) {
+                throw error;
+              }
               logger.error(`    ✗ Failed to scrape chapter: ${error.message}`);
               stats.chapters.failed++;
               continue;
@@ -425,6 +494,9 @@ async function scrapeSingleComic(comicParam, options = {}) {
             await delayBetweenChapters();
           }
         } catch (error) {
+          if (isProxyExhaustedError(error)) {
+            throw error;
+          }
           logger.error(`    ✗ Error processing chapter: ${error.message}`);
           stats.chapters.failed++;
         }
@@ -446,6 +518,8 @@ async function scrapeSingleComic(comicParam, options = {}) {
     logger.info('============================================');
 
     return stats;
+      }
+    );
   } catch (error) {
     logger.error(`Fatal error in single comic scraper: ${error.message}`);
     throw error;
@@ -461,16 +535,26 @@ async function scrapeSingleComic(comicParam, options = {}) {
  */
 async function main() {
   const options = parseArgs();
+  let exitCode = 0;
 
   try {
-    await scrapeSingleComic(options.comicParam, options);
-    process.exit(0);
+    const proxyManager = loadProxyManagerFromOptions(options);
+    proxyManager.validateForBranches(1);
+    await scrapeSingleComic(options.comicParam, { ...options, proxyManager });
+    exitCode = 0;
   } catch (error) {
-    logger.error(`Scraper failed: ${error.message}`);
-    process.exit(1);
+    if (isProxyExhaustedError(error)) {
+      logger.error(`Proxy pool exhausted — halting safely without falling back to direct IP: ${error.message}`);
+      exitCode = EXIT_CODE_PROXY_HALT;
+    } else {
+      logger.error(`Scraper failed: ${error.message}`);
+      exitCode = EXIT_CODE_ERROR;
+    }
   } finally {
     logger.close();
   }
+
+  process.exit(exitCode);
 }
 
 if (require.main === module) {

@@ -753,18 +753,19 @@ SCRAPER_DEFAULT_BRANCHES=2    # Nilai default jumlah cabang saat Full Scraper di
 SCRAPER_DB_POOL_LIMIT=8       # Batas maksimal koneksi MySQL pool scraper (clamp 1..10)
 ```
 
-### Opsi CLI Baru (`scrap-all.js`)
+### Opsi CLI Proxy (Berlaku untuk Semua Scraper)
+Seluruh flag proxy di bawah didukung oleh **semua 6 CLI scraper** (`scrap-all.js`, `scrap-latest.js`, `scrap-single.js`, `fix-chapters.js`, `override-comic.js`, `override-provider.js`) dan otomatis diterapkan ke **Periodic Auto-Scraper** saat proxy diaktifkan di `/admin/scraper`:
 | Opsi | Deskripsi |
 |------|-----------|
-| `--branches <n>` | Jumlah worker cabang paralel `1..SCRAPER_MAX_BRANCHES` (default `2`) |
+| `--branches <n>` | *(Khusus `scrap-all.js`)* Jumlah worker cabang paralel `1..SCRAPER_MAX_BRANCHES` (default `2`) |
 | `--proxy-mode <mode>` | `off` (default), `per_branch`, `shared_group`, `single_shared`, `rotate` |
-| `--branches-per-proxy <n>` | Jumlah cabang berbagi 1 proxy pada mode `shared_group` (default `2`) |
+| `--branches-per-proxy <n>` | *(Khusus `scrap-all.js`)* Jumlah cabang berbagi 1 proxy pada mode `shared_group` (default `2`) |
 | `--proxy-file <path>` | File JSON konfigurasi runtime atau daftar teks proxy format Webshare |
 | `--proxy <url>` | Tambah proxy via CLI (repeatable; gunakan `--proxy-file` untuk proxy ber-password) |
 | `--default-protocol <proto>` | Protokol default untuk format Webshare `ip:port:user:pass` (`http` / `socks5`, default `http`) |
 | `--max-proxy-failures <n>` | Batas gagal beruntun sebelum cooldown & hot-swap (default `3`) |
 | `--proxy-cooldown <min>` | Lama cooldown proxy yang terblokir/429 dalam menit (default `10`) |
-| `--retry-failed` | Ulangi hanya `partialPages`, `failedPages`, `failedComics`, dan `failedChapters` |
+| `--retry-failed` | *(Khusus `scrap-all.js` / `override-provider.js`)* Ulangi hanya `partialPages`, `failedPages`, `failedComics`, dan `failedChapters` |
 
 ```bash
 # Contoh: 2 cabang tanpa proxy (Direct)

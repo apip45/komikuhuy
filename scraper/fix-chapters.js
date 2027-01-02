@@ -27,9 +27,19 @@ const path = require('path');
 // Load environment variables
 require('dotenv').config({ path: path.resolve(__dirname, '../.env') });
 
+const config = require('./config/scraper.config');
 const logger = require('./config/logger');
 const db = require('./config/db');
 const { delayBetweenComics, delayBetweenChapters } = require('./utils/delay');
+const { runWithBranchContext } = require('./utils/branchContext');
+const { loadProxyManagerFromOptions } = require('./scrap-all');
+const { ALLOWED_PROXY_MODES } = require('./utils/proxyManager');
+const {
+  EXIT_CODE_ERROR,
+  EXIT_CODE_PROXY_HALT
+} = require('./utils/fullScrapeCoordinator');
+
+const isProxyExhaustedError = (err) => Boolean(err && (err.isProxyExhausted || err.code === 'PROXY_EXHAUSTED'));
 
 // Provider factory
 const {
@@ -48,53 +58,75 @@ const ImageService = require('./services/image.service');
 // Command Line Arguments
 // =============================================
 
-const args = process.argv.slice(2);
+function parseCliArgs(argv = process.argv.slice(2)) {
+  const opts = {
+    source: 'all', // all | komiku | shinigami
+    limit: 0, // 0 = all
+    comicParam: null,
+    skipImages: false,
+    dryRun: false,
+    proxyMode: 'off',
+    branchesPerProxy: 1,
+    proxyFile: null,
+    proxies: [],
+    defaultProtocol: 'http',
+    maxProxyFailures: 3,
+    proxyCooldown: 10,
+    showHelp: false
+  };
 
-const options = {
-  source: 'all', // all | komiku | shinigami
-  limit: 0, // 0 = all
-  comicParam: null,
-  skipImages: false,
-  dryRun: false
-};
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
 
-for (let i = 0; i < args.length; i++) {
-  const arg = args[i];
-  
-  if (arg === '--source' && args[i + 1]) {
-    options.source = args[++i].trim().toLowerCase();
-  } else if (arg.startsWith('--source=')) {
-    options.source = arg.slice('--source='.length).trim().toLowerCase();
-  } else if (arg === '--limit' && args[i + 1]) {
-    options.limit = parseInt(args[++i]) || 0;
-  } else if (arg === '--comic' && args[i + 1]) {
-    options.comicParam = args[++i];
-  } else if (arg === '--skip-images') {
-    options.skipImages = true;
-  } else if (arg === '--dry-run') {
-    options.dryRun = true;
-  } else if (arg === '--help') {
-    console.log(`
-AF-Komik Fix Missing Chapters
-
-Usage:
-  node fix-chapters.js [options]
-
-Options:
-  --source <name>     Scraper source: all | ${getSupportedSources().join(' | ')} (default: all)
-  --limit <n>         Maximum comics to check (default: all)
-  --comic <param>     Fix specific comic by param
-  --skip-images       Don't scrape images for new chapters
-  --dry-run           Show what would be fixed without making changes
-  --help              Show help
-    `);
-    process.exit(0);
+    if (arg === '--source' && argv[i + 1]) {
+      opts.source = argv[++i].trim().toLowerCase();
+    } else if (arg.startsWith('--source=')) {
+      opts.source = arg.slice('--source='.length).trim().toLowerCase();
+    } else if (arg === '--limit' && argv[i + 1]) {
+      opts.limit = parseInt(argv[++i], 10) || 0;
+    } else if (arg.startsWith('--limit=')) {
+      opts.limit = parseInt(arg.slice('--limit='.length), 10) || 0;
+    } else if (arg === '--comic' && argv[i + 1]) {
+      opts.comicParam = argv[++i];
+    } else if (arg.startsWith('--comic=')) {
+      opts.comicParam = arg.slice('--comic='.length);
+    } else if (arg === '--skip-images') {
+      opts.skipImages = true;
+    } else if (arg === '--dry-run') {
+      opts.dryRun = true;
+    } else if (arg === '--proxy-mode' && argv[i + 1]) {
+      opts.proxyMode = argv[++i].trim().toLowerCase();
+    } else if (arg.startsWith('--proxy-mode=')) {
+      opts.proxyMode = arg.slice('--proxy-mode='.length).trim().toLowerCase();
+    } else if (arg === '--proxy-file' && argv[i + 1]) {
+      opts.proxyFile = argv[++i];
+    } else if (arg.startsWith('--proxy-file=')) {
+      opts.proxyFile = arg.slice('--proxy-file='.length);
+    } else if (arg === '--proxy' && argv[i + 1]) {
+      opts.proxies.push(argv[++i]);
+    } else if (arg.startsWith('--proxy=')) {
+      opts.proxies.push(arg.slice('--proxy='.length));
+    } else if (arg === '--default-protocol' && argv[i + 1]) {
+      opts.defaultProtocol = argv[++i].trim().toLowerCase();
+    } else if (arg.startsWith('--default-protocol=')) {
+      opts.defaultProtocol = arg.slice('--default-protocol='.length).trim().toLowerCase();
+    } else if (arg === '--max-proxy-failures' && argv[i + 1]) {
+      opts.maxProxyFailures = Math.max(1, parseInt(argv[++i], 10) || 3);
+    } else if (arg.startsWith('--max-proxy-failures=')) {
+      opts.maxProxyFailures = Math.max(1, parseInt(arg.slice('--max-proxy-failures='.length), 10) || 3);
+    } else if (arg === '--proxy-cooldown' && argv[i + 1]) {
+      opts.proxyCooldown = Math.max(1, parseInt(argv[++i], 10) || 10);
+    } else if (arg.startsWith('--proxy-cooldown=')) {
+      opts.proxyCooldown = Math.max(1, parseInt(arg.slice('--proxy-cooldown='.length), 10) || 10);
+    } else if (arg === '--help' || arg === '-h') {
+      opts.showHelp = true;
+    }
   }
+
+  return opts;
 }
 
-if (options.source !== 'all') {
-  getProvider(options.source);
-}
+let options = parseCliArgs([]);
 
 // =============================================
 // Statistics Tracking
@@ -215,6 +247,9 @@ async function fixComicChapters(comic) {
               }
               await delayBetweenChapters();
             } catch (imgErr) {
+              if (isProxyExhaustedError(imgErr)) {
+                throw imgErr;
+              }
               logger.warn(`Failed to scrape images for ${chapter.param}: ${imgErr.message}`);
             }
           }
@@ -230,6 +265,9 @@ async function fixComicChapters(comic) {
     return { missing: missingChapters.length, inserted: insertedCount };
     
   } catch (error) {
+    if (isProxyExhaustedError(error)) {
+      throw error;
+    }
     logger.error(`Failed to fix chapters for ${param}: ${error.message}`);
     return { missing: 0, inserted: 0, error };
   }
@@ -239,12 +277,59 @@ async function fixComicChapters(comic) {
 // Main Execution
 // =============================================
 
+function printHelp() {
+  console.log(`
+AF-Komik Fix Missing Chapters
+
+Usage:
+  node fix-chapters.js [options]
+
+Options:
+  --source <name>            Scraper source: all | ${getSupportedSources().join(' | ')} (default: all)
+  --limit <n>                Maximum comics to check (default: all)
+  --comic <param>            Fix specific comic by param
+  --skip-images              Don't scrape images for new chapters
+  --proxy-mode <mode>        ${ALLOWED_PROXY_MODES.join(' | ')} (default: off)
+  --proxy-file <path>        JSON runtime config or plain-text Webshare proxy list
+  --proxy <url>              Add proxy entry (repeatable; prefer --proxy-file for passwords)
+  --default-protocol <proto> Default protocol for bare Webshare ip:port:user:pass (default: http)
+  --max-proxy-failures <n>   Consecutive failures before cooldown/hot-swap (default: 3)
+  --proxy-cooldown <min>     Cooldown duration in minutes (default: 10)
+  --dry-run                  Show what would be fixed without making changes
+  --help                     Show help
+  `);
+}
+
 async function main() {
+  options = parseCliArgs(process.argv.slice(2));
+  if (options.showHelp) {
+    printHelp();
+    process.exit(0);
+  }
+
+  let proxyManager;
+  try {
+    if (options.source !== 'all') {
+      getProvider(options.source);
+    }
+    proxyManager = loadProxyManagerFromOptions(options);
+    proxyManager.validateForBranches(1);
+  } catch (err) {
+    logger.error(`Configuration/proxy error: ${err.message}`);
+    logger.close();
+    process.exit(EXIT_CODE_ERROR);
+  }
+
+  const envUa = (process.env.SCRAPER_USER_AGENT || '').trim();
+  const userAgent = envUa || config.http.userAgent;
+
   logger.separator('AF-KOMIK FIX MISSING CHAPTERS');
   logger.info('Scanning for missing chapters...');
-  logger.info(`Options: ${JSON.stringify(options)}`);
+  logger.info(`Proxy mode: ${proxyManager.mode} (${proxyManager.entries.length} proxies configured)`);
+  logger.info(`Options: source=${options.source}, limit=${options.limit}, comic=${options.comicParam || 'all'}, skipImages=${options.skipImages}, dryRun=${options.dryRun}`);
   
   stats.startTime = new Date();
+  let exitCode = 0;
   
   try {
     // Initialize database connection and ensure multi-source columns exist
@@ -259,6 +344,7 @@ async function main() {
       const comic = await ComicService.getByParam(options.comicParam);
       if (!comic) {
         logger.error(`Comic not found: ${options.comicParam}`);
+        exitCode = EXIT_CODE_ERROR;
         return;
       }
       comics = [comic];
@@ -283,17 +369,18 @@ async function main() {
     logger.info(`Checking ${comics.length} comics for missing chapters...`);
     logger.separator('Processing');
     
-    for (let i = 0; i < comics.length; i++) {
-      const comic = comics[i];
-      
-      logger.progress('Comics', i + 1, comics.length, comic.param);
-      stats.comicsChecked++;
-      
-      await fixComicChapters(comic);
-      
-      // Delay between comics
-      await delayBetweenComics();
-    }
+    await runWithBranchContext(
+      { branchId: 1, proxyManager, userAgent },
+      async () => {
+        for (let i = 0; i < comics.length; i++) {
+          const comic = comics[i];
+          logger.progress('Comics', i + 1, comics.length, comic.param);
+          stats.comicsChecked++;
+          await fixComicChapters(comic);
+          await delayBetweenComics();
+        }
+      }
+    );
     
     // ========================================
     // Summary
@@ -319,16 +406,28 @@ async function main() {
     }
     
   } catch (error) {
-    logger.error(`Fix failed: ${error.message}`);
-    logger.error(error.stack);
+    if (isProxyExhaustedError(error)) {
+      logger.error(`Proxy pool exhausted — halting safely without falling back to direct IP: ${error.message}`);
+      exitCode = EXIT_CODE_PROXY_HALT;
+    } else {
+      logger.error(`Fix failed: ${error.message}`);
+      logger.error(error.stack);
+      exitCode = EXIT_CODE_ERROR;
+    }
   } finally {
     await db.closePool();
     logger.close();
   }
+
+  process.exit(exitCode);
 }
 
-// Run the fixer
-main().catch(error => {
-  console.error('Fatal error:', error);
-  process.exit(1);
-});
+// Run the fixer when invoked directly
+if (require.main === module) {
+  main().catch(error => {
+    console.error('Fatal error:', error);
+    process.exit(EXIT_CODE_ERROR);
+  });
+}
+
+module.exports = { parseCliArgs };

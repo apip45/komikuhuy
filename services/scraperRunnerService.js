@@ -234,6 +234,11 @@ function buildLatestArgs(source, opts = {}) {
     if (opts.ongoingLimit) args.push('--ongoing-limit', String(opts.ongoingLimit));
     if (opts.ongoingHours) args.push('--ongoing-hours', String(opts.ongoingHours));
   }
+  if (opts.proxyMode && opts.proxyMode !== 'off' && opts.proxyFile) {
+    args.push('--proxy-mode', opts.proxyMode, '--proxy-file', opts.proxyFile);
+  } else {
+    args.push('--proxy-mode', 'off');
+  }
   return args;
 }
 
@@ -548,9 +553,14 @@ const scraperRunnerService = {
     timeoutMs = null,
     killGraceMs = 10000,
     trigger = 'scheduled',
-    triggeredBy = null
+    triggeredBy = null,
+    proxyMode = 'off',
+    proxyFile = null,
+    proxyCount = 0,
+    cleanupFiles = []
   } = {}) {
     if (activeJob) {
+      cleanupFilesList(cleanupFiles);
       return {
         ok: false,
         code: 'ALREADY_RUNNING',
@@ -583,7 +593,9 @@ const scraperRunnerService = {
       updateOngoing,
       ongoingLimit,
       ongoingHours,
-      timeoutMinutes
+      timeoutMinutes,
+      proxyMode,
+      proxyCount
     };
 
     const job = {
@@ -595,6 +607,7 @@ const scraperRunnerService = {
       child: null,
       timedOut: false,
       stopRequested: false,
+      cleanupFiles,
       stdout: [],
       stderr: []
     };
@@ -632,7 +645,7 @@ const scraperRunnerService = {
           break;
         }
 
-        const args = buildLatestArgs(source, options);
+        const args = buildLatestArgs(source, { ...options, proxyFile });
         const outcome = await spawnTrackedProcess({
           job,
           script: 'scrap-latest.js',
@@ -654,6 +667,16 @@ const scraperRunnerService = {
         if (outcome.ok) {
           anySucceeded = true;
         }
+        if (outcome.status === 'paused_proxy_exhausted') {
+          logger.audit('scraper.halted_proxy_exhausted', {
+            type: jobType,
+            trigger,
+            triggeredBy: triggeredBy ? String(triggeredBy) : null,
+            source,
+            exitCode: outcome.exitCode
+          });
+          break;
+        }
         if (outcome.timedOut || outcome.stopped) {
           break;
         }
@@ -668,6 +691,8 @@ const scraperRunnerService = {
         finalStatus = 'timeout';
       } else if (job.stopRequested) {
         finalStatus = 'stopped';
+      } else if (results.some(r => r.status === 'paused_proxy_exhausted')) {
+        finalStatus = 'paused_proxy_exhausted';
       } else if (results.some(r => r.status !== 'completed')) {
         finalStatus = 'failed';
       }
@@ -703,6 +728,7 @@ const scraperRunnerService = {
         summary
       };
     } finally {
+      cleanupFilesList(cleanupFiles);
       if (activeJob === job) {
         activeJob = null;
       }
