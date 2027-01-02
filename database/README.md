@@ -46,6 +46,7 @@ Gunakan `--` sebelum flag saat memanggil lewat `npm run`:
 2. `database/migrations/002_add_komik_metadata_columns.js` — Menambahkan kolom `status`, `author`, `comic_type`, `last_scraped`, serta index `idx_status` dan `idx_last_scraped` secara idempoten (sesuai `add_status_author.sql`).
 3. `database/migrations/003_add_source_columns.js` — Menambahkan kolom tracking multi-source (`komik.source`, `komik.source_id`, `chapter.source_id`) beserta index-nya.
 4. `database/migrations/004_add_filter_and_search_indexes.js` — Menambahkan index filter & pencarian (`idx_comic_type`, `idx_created_at`, `idx_type_status_updated`, dan FULLTEXT `ft_komik_title`).
+5. `database/migrations/005_multi_provider_sync.js` — Membuat tabel mapping `komik_source` (`1 komik <-> N provider`), menambahkan kolom `chapter.source` dan `chapter.chapter_number` (`DECIMAL(10,3)`) beserta index (`idx_chapter_komik_source`, `idx_chapter_komik_number`) dan backfill idempoten.
 
 ### Format File `.js` (Direkomendasikan)
 

@@ -29,6 +29,8 @@ Autentikasi API menggunakan **session cookie `af.sid`** yang disimpan di MongoDB
 | `GET` | `/history` | Login / Guest | Riwayat baca (guest menggunakan `localStorage`) |
 | `GET` | `/admin` | Admin | Dashboard ringkasan sistem |
 | `GET` | `/admin/users` | Admin | Manajemen pengguna |
+| `GET` | `/admin/comics` | Admin | Manajemen komik, pencarian & tab Bulk Provider Recovery |
+| `GET` | `/admin/comics/:param` | Admin | Edit manual komik, tautan `komik_source`, override 1 judul & daftar chapter |
 | `GET` | `/admin/scraper` | Admin | Kontrol scraper, periodic scheduler & proxy Webshare Free |
 | `GET` | `/admin/logs` | Admin | Viewer log terstruktur (`app`, `error`, `audit`, `scraper`) |
 | `GET` | `/admin/logs/download?source=<src>` | Admin | Unduh file log aktif (allowlist + audit) |
@@ -112,6 +114,15 @@ Seluruh endpoint di bawah memerlukan `isAuthenticatedAPI` + `isAdminAPI`.
 | `POST` | `/api/admin/users/:id/role` | Ubah role user (`user` / `admin`) |
 | `POST` | `/api/admin/users/:id/reset-password` | Reset password ke password sementara |
 | `POST` | `/api/admin/users/:id/toggle-status` | Aktifkan / nonaktifkan akun user |
+| `GET` | `/api/admin/comics` | Daftar komik admin berpaginasi (`q`, `source`, `status`, `type`, `sort`, `page`, `limit`) + `sources` & `sourceBreakdown` |
+| `GET` | `/api/admin/comics/bulk-override/status` | Status job aktif, breakdown provider, dan checkpoint bulk override (`unmatchedComics`, `failedComics`) |
+| `POST` | `/api/admin/comics/bulk-override` | Jalankan job pemulihan provider massal (`from`, `to`, `mode`, `limit`, `resume`, `reset`, `retryFailed`, `retryUnmatched`, `proxyMode`) |
+| `GET` | `/api/admin/comics/:param` | Detail komik, daftar `komik_source`, dan chapter berpaginasi (`chapterPage`, `chapterLimit`, `chapterSource`) |
+| `PUT` | `/api/admin/comics/:param` | Edit manual field allowlisted (`title`, `thumbnail`, `description`, `synopsis`, `genres`, `status`, `author`, `comic_type`, `latest_chapter`) |
+| `POST` | `/api/admin/comics/:param/sources` | Tautkan mapping provider secondary di `komik_source` (`source`, `sourceId`, `sourceUrl`) |
+| `DELETE` | `/api/admin/comics/:param/sources/:source` | Hapus tautan provider secondary (menolak hapus primary) |
+| `POST` | `/api/admin/comics/:param/override/preview` | Preview diff & rencana chapter (dry-run, tanpa mengunci job scraper aktif) |
+| `POST` | `/api/admin/comics/:param/override` | Jalankan job override 1 judul di latar belakang (`selective` / `full-replace`) |
 | `GET` | `/api/admin/scraper/status` | Status job scraper aktif, state terakhir, progress & jadwal |
 | `POST` | `/api/admin/scraper/full` | Jalankan Full Scraper (`source`, `branches`, `startPage`, `endPage`, `resume`, `reset`, `retryFailed`, `proxyMode`) |
 | `POST` | `/api/admin/scraper/latest` | Jalankan Latest Scraper |

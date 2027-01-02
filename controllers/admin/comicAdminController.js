@@ -503,7 +503,9 @@ const ComicAdminController = {
       const checkpoints = readBulkOverrideCheckpoints();
 
       return res.render('pages/admin/comics', {
-        title: 'Comic Management',
+        title: 'Manajemen Komik - AF-Komik',
+        pageTitle: 'Manajemen Komik',
+        page: 'comics',
         layout: 'layouts/admin',
         currentPath: '/admin/comics',
         sourceBreakdown,
@@ -541,7 +543,9 @@ const ComicAdminController = {
       const scraperStatus = scraperRunner.getStatus();
 
       return res.render('pages/admin/comic-manage', {
-        title: `Manage: ${comic.title}`,
+        title: `Kelola: ${comic.title} - AF-Komik`,
+        pageTitle: 'Kelola Komik',
+        page: 'comics',
         layout: 'layouts/admin',
         currentPath: '/admin/comics',
         comic,

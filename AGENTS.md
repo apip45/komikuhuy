@@ -10,7 +10,7 @@ Panduan ringkas dan praktis untuk AI coding agents dan developer saat melakukan 
 - **Web Framework**: Express `^4.18.2`
 - **View Engine**: EJS `^3.1.9` + `express-ejs-layouts` (`views/layouts/main.ejs`, `admin.ejs`, `reader.ejs`)
 - **Dual Database**:
-  - **MySQL** (`mysql2/promise`): konten komik saja (`komik`, `chapter`, `image`, `schema_migrations`)
+  - **MySQL** (`mysql2/promise`): konten komik saja (`komik`, `chapter`, `image`, `komik_source`, `schema_migrations`)
   - **MongoDB** (`mongoose` + `connect-mongo`): data user, session, bookmark, riwayat baca, read chapters, `ScraperSchedule` (jadwal & riwayat periodic scraper), dan `ScraperProxyConfig` (konfigurasi proxy Webshare Free)
 - **Auth & Security**: Session-based auth (cookie `af.sid`, disimpan di MongoDB collection `sessions`), password hashing `bcrypt` (12 salt rounds)
 - **Caching**: 3-tier in-memory cache (`node-cache`) dioptimalkan untuk VPS RAM 1GB
@@ -38,7 +38,7 @@ controllers/
   bookmarkController.js        # Bookmark (web + API)
   historyController.js         # Reading history (web + API)
   readChapterController.js     # Track chapter yang sudah dibaca (API)
-  admin/                       # Admin dashboard, user management, cache control, scraper control
+  admin/                       # Admin dashboard, user management, comic management/override, cache control, scraper control
 routes/
   index.js, auth.routes.js, comic.routes.js, user.routes.js, admin.routes.js
   api/                         # REST API: auth, comic, user, readChapter, admin, health
@@ -79,7 +79,7 @@ docs/                          # Dokumentasi implementasi historis
 ## 3. Database Rules (CRITICAL)
 
 ### Pemisahan Database
-- **MySQL** hanya untuk konten komik: `komik`, `chapter`, `image` (dan tabel tracking `schema_migrations`).
+- **MySQL** hanya untuk konten komik: `komik`, `chapter`, `image`, `komik_source` (dan tabel tracking `schema_migrations`).
 - **MongoDB** hanya untuk data pengguna & operasional: `User`, `Bookmark`, `ReadingHistory`, `ReadChapter`, `ScraperSchedule` (`scraper_schedules`), `ScraperProxyConfig` (`scraper_proxy_configs`), serta collection `sessions`.
 - **Jangan** menyimpan data user di MySQL atau data konten komik di MongoDB.
 
@@ -88,6 +88,11 @@ docs/                          # Dokumentasi implementasi historis
 - `ReadChapter` (collection `read_chapters`) menyimpan **numeric ID** MySQL (`comicId`, `chapterId`).
 - Pertahankan konsistensi ini saat menambah fitur terkait bookmark, history, atau status baca.
 
+### Aturan Multi-Provider Sync & Override (Migrasi `005_multi_provider_sync.js`)
+- Pencocokan komik lintas provider menggunakan **exact slug (`komik.param`)** atau tabel mapping `komik_source` (tanpa fuzzy title matching); slug yang berbeda antar provider ditautkan manual lewat `/admin/comics/:param`.
+- Provider pertama yang melakukan insert tetap menjadi **primary** (`komik.source`, `komik_source.is_primary = 1`). Provider secondary hanya mengisi metadata kosong dan menaikkan `latest_chapter` bila lebih tinggi secara numerik.
+- Deduplikasi chapter lintas provider memakai `chapter.chapter_number` (`DECIMAL(10,3)`), `source_id`, dan `param`; setiap chapter dicatat asalnya di `chapter.source`.
+- Override/recovery (`override-comic.js` / `override-provider.js`) wajib menjaga integritas lintas DB (**jangan** menghapus `komik`/`chapter` ID/param) dan menerapkan **Scrape-Before-Delete** in-place.
 ### Alur Migrasi Database
 - Selalu buat perubahan skema lewat `npm run migrate:create -- <nama_snake_case>` (default `.js`; tambahkan `--sql` untuk template `.sql`).
 - Runner hanya membaca file yang cocok dengan pola `/^\d{3,}_.+\.(js|sql)$/`.
@@ -131,8 +136,11 @@ node scraper/scrap-all.js [--source komiku|shinigami] [--branches N|--proxy-mode
 node scraper/scrap-latest.js [--source komiku|shinigami] [--pages N|--limit N|--skip-images|--dry-run]
 node scraper/scrap-single.js [--source komiku|shinigami] <comic-param-or-uuid-or-title> [--skip-images|--skip-chapters|--dry-run]
 node scraper/fix-chapters.js [--source all|komiku|shinigami] [--comic <param>|--limit N|--skip-images|--dry-run]
+node scraper/override-comic.js <comic-param> --source komiku|shinigami [--source-id ID|--mode selective|full-replace|--fields CSV|--chapters SCOPE|--chapter-list SPEC|--switch-primary|--no-switch-primary|--skip-images|--proxy-mode MODE|--proxy-file FILE|--dry-run|--json]
+node scraper/override-provider.js --from <broken> --to <healthy> [--mode full-replace|selective|--fields CSV|--chapters SCOPE|--switch-primary|--no-switch-primary|--skip-images|--limit N|--resume|--reset|--retry-failed|--retry-unmatched|--proxy-mode MODE|--proxy-file FILE|--dry-run|--json]
 ```
-- **Multi-source tracking**: Migrasi `database/migrations/003_add_source_columns.js` menambahkan `komik.source`, `komik.source_id`, dan `chapter.source_id`. Progress file dipisah (`progress-full.json` untuk Komiku, `progress-full-shinigami.json` untuk Shinigami).
+- **Multi-source tracking**: Migrasi `database/migrations/003_add_source_columns.js` menambahkan `komik.source`, `komik.source_id`, dan `chapter.source_id`. Migrasi `database/migrations/005_multi_provider_sync.js` menambahkan `komik_source`, `chapter.source`, dan `chapter.chapter_number` (`DECIMAL(10,3)`) beserta backfill idempoten. Progress file dipisah (`progress-full.json` untuk Komiku, `progress-full-shinigami.json` untuk Shinigami, `progress-override-<from>-to-<to>.json` untuk bulk override).
+- **Admin Comic Management & Override**: Dikelola via `/admin/comics` & `/admin/comics/:param` atau API `/api/admin/comics` (`GET`, `GET /:param`, `PUT /:param`, `POST /:param/sources`, `DELETE /:param/sources/:source`, `POST /:param/override/preview`, `POST /:param/override`, `GET /bulk-override/status`, `POST /bulk-override`).
 - **Multi-Branch Full Scraper & Proxy Webshare Free**: Menggunakan antrian dinamis `queue`, default `2` cabang / maksimal `5` cabang (`SCRAPER_MAX_BRANCHES`), proxy default `OFF` (5 mode: `off`/`per_branch`/`shared_group`/`single_shared`/`rotate`). Dikelola via `/admin/scraper` atau API `GET/PUT /api/admin/scraper/proxies`, `POST /api/admin/scraper/proxies/sync-webshare`, dan `POST /api/admin/scraper/proxies/test`. Saat seluruh proxy habis/terblokir, scraper melakukan graceful halt (exit code `2` / `paused_proxy_exhausted`) dengan 4-lapis anti-skip (`partialPages`, 2-empty-pages EOF, backfill chapter tanpa gambar, dead-letter `--retry-failed`).
 - **Periodic Auto-Scraper**: Diatur lewat `/admin/scraper` (atau `GET/PUT /api/admin/scraper/schedule`, `POST /api/admin/scraper/schedule/toggle`, `POST /api/admin/scraper/schedule/run-now`). Default nonaktif (`daily` pukul `07:00 WIB`, source `shinigami`, interval minimum `15` menit untuk mode `every_minutes` dan custom `cron`).
 - **Env var Komiku v2 (`komiku.to`, API-first + fallback SSR HTML)**: `KOMIKU_BASE_URL` (default `https://komiku.to`).

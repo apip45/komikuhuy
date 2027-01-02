@@ -1,0 +1,678 @@
+<%# Admin Comics Management & Bulk Provider Recovery Page (Cobalt Glass) %>
+<%
+  const safeBreakdown = (typeof sourceBreakdown !== 'undefined' && sourceBreakdown) ? sourceBreakdown : { komiku: 0, shinigami: 0, total: 0 };
+  const safeStatus = (typeof scraperStatus !== 'undefined' && scraperStatus) ? scraperStatus : { running: false, activeJob: null };
+  const safeCheckpoints = (typeof checkpoints !== 'undefined' && checkpoints) ? checkpoints : {};
+  const safeProxy = (typeof proxyConfig !== 'undefined' && proxyConfig) ? proxyConfig : null;
+  const activeJobType = safeStatus.running && safeStatus.activeJob ? safeStatus.activeJob.type : null;
+  const proxySummaryText = safeProxy && safeProxy.enabled
+    ? ('Proxy ON (' + (safeProxy.assignmentMode || 'per_branch') + ', ' + ((safeProxy.summary && safeProxy.summary.enabledCount) || 0) + ' aktif)')
+    : 'Proxy OFF (Direct)';
+%>
+
+<div class="space-y-6">
+  <!-- Header & Tabs -->
+  <div class="flex flex-col md:flex-row md:items-end justify-between gap-4">
+    <div>
+      <h2 class="font-display text-2xl sm:text-3xl font-extrabold text-primary">Manajemen Komik &amp; Recovery</h2>
+      <p class="text-secondary text-sm mt-1">Kelola metadata komik, mapping multi-provider (<code class="font-mono text-xs px-1.5 py-0.5 rounded bg-subtle">komik_source</code>), override per judul, dan pemulihan massal antar provider.</p>
+    </div>
+
+    <div class="inline-flex p-1 rounded-xl bg-subtle border border-subtle self-start md:self-auto" role="tablist" aria-label="Tab Manajemen Komik">
+      <button type="button" data-tab="list" role="tab" aria-selected="true" class="tab-btn px-4 h-9 rounded-lg text-sm font-semibold transition-all bg-[var(--bg-surface)] text-primary shadow-sm">
+        Daftar Komik
+      </button>
+      <button type="button" data-tab="bulk" role="tab" aria-selected="false" class="tab-btn px-4 h-9 rounded-lg text-sm font-semibold transition-all text-secondary hover:text-primary">
+        Bulk Provider Recovery
+      </button>
+    </div>
+  </div>
+
+  <!-- Summary Metrics -->
+  <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+    <div class="surface-card rounded-2xl p-4">
+      <p id="stat-total" class="font-display text-2xl font-extrabold text-primary tabular-nums"><%= Number(safeBreakdown.total || 0).toLocaleString('id-ID') %></p>
+      <p class="text-xs text-muted mt-0.5">Total Komik</p>
+    </div>
+    <div class="surface-card rounded-2xl p-4">
+      <p id="stat-komiku" class="font-display text-2xl font-extrabold text-accent tabular-nums"><%= Number(safeBreakdown.komiku || 0).toLocaleString('id-ID') %></p>
+      <p class="text-xs text-muted mt-0.5">Primary: Komiku</p>
+    </div>
+    <div class="surface-card rounded-2xl p-4">
+      <p id="stat-shinigami" class="font-display text-2xl font-extrabold text-purple-500 dark:text-purple-400 tabular-nums"><%= Number(safeBreakdown.shinigami || 0).toLocaleString('id-ID') %></p>
+      <p class="text-xs text-muted mt-0.5">Primary: Shinigami</p>
+    </div>
+    <div class="surface-card rounded-2xl p-4">
+      <div class="flex items-center gap-2">
+        <span id="stat-job-dot" class="w-2.5 h-2.5 rounded-full <%= safeStatus.running ? 'bg-amber-500 pulse-dot' : 'bg-emerald-500' %>"></span>
+        <p id="stat-job-status" class="font-display text-base font-bold text-primary truncate"><%= safeStatus.running ? ('Berjalan: ' + activeJobType) : 'Idle' %></p>
+      </div>
+      <p class="text-xs text-muted mt-1"><%= proxySummaryText %></p>
+    </div>
+  </div>
+
+  <!-- TAB 1: Daftar Komik -->
+  <section id="panel-list" class="space-y-4">
+    <!-- Filters -->
+    <form id="comics-filter-form" class="surface-card rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
+      <div class="lg:col-span-2">
+        <label for="filter-q" class="block text-xs font-semibold text-secondary mb-1.5">Cari Judul / Slug</label>
+        <input id="filter-q" type="text" placeholder="Cari judul atau slug..." class="input-glass w-full h-10 px-3 rounded-xl text-sm">
+      </div>
+      <div>
+        <label for="filter-source" class="block text-xs font-semibold text-secondary mb-1.5">Provider Primary</label>
+        <select id="filter-source" class="input-glass w-full h-10 px-3 rounded-xl text-sm">
+          <option value="">Semua Provider</option>
+          <option value="komiku">Komiku</option>
+          <option value="shinigami">Shinigami</option>
+        </select>
+      </div>
+      <div>
+        <label for="filter-status" class="block text-xs font-semibold text-secondary mb-1.5">Status</label>
+        <select id="filter-status" class="input-glass w-full h-10 px-3 rounded-xl text-sm">
+          <option value="">Semua Status</option>
+          <option value="Ongoing">Ongoing</option>
+          <option value="Completed">Completed</option>
+          <option value="Hiatus">Hiatus</option>
+          <option value="Dropped">Dropped</option>
+        </select>
+      </div>
+      <div>
+        <label for="filter-type" class="block text-xs font-semibold text-secondary mb-1.5">Tipe</label>
+        <select id="filter-type" class="input-glass w-full h-10 px-3 rounded-xl text-sm">
+          <option value="">Semua Tipe</option>
+          <option value="Manga">Manga</option>
+          <option value="Manhwa">Manhwa</option>
+          <option value="Manhua">Manhua</option>
+          <option value="Webtoon">Webtoon</option>
+          <option value="Other">Other</option>
+        </select>
+      </div>
+      <div>
+        <label for="filter-sort" class="block text-xs font-semibold text-secondary mb-1.5">Urutkan</label>
+        <select id="filter-sort" class="input-glass w-full h-10 px-3 rounded-xl text-sm">
+          <option value="updated">Terakhir Diubah</option>
+          <option value="latest">Terbaru Ditambah</option>
+          <option value="title_asc">Judul A-Z</option>
+          <option value="title_desc">Judul Z-A</option>
+        </select>
+      </div>
+      <div class="sm:col-span-2 lg:col-span-6 flex items-center justify-end gap-2 pt-1">
+        <button type="button" id="btn-filter-reset" class="btn-glass h-9 px-4 rounded-xl text-sm">Reset</button>
+        <button type="submit" class="btn-primary h-9 px-5 rounded-xl text-sm">Terapkan Filter</button>
+      </div>
+    </form>
+
+    <!-- Comics Table -->
+    <div class="surface-card rounded-2xl overflow-hidden">
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead class="bg-subtle border-b border-subtle">
+            <tr>
+              <th class="px-5 py-3.5 text-left text-xs font-semibold text-secondary uppercase tracking-wider">Komik</th>
+              <th class="px-5 py-3.5 text-left text-xs font-semibold text-secondary uppercase tracking-wider">Provider</th>
+              <th class="px-5 py-3.5 text-left text-xs font-semibold text-secondary uppercase tracking-wider">Chapter Terbaru</th>
+              <th class="px-5 py-3.5 text-right text-xs font-semibold text-secondary uppercase tracking-wider">Chapter</th>
+              <th class="px-5 py-3.5 text-left text-xs font-semibold text-secondary uppercase tracking-wider">Status</th>
+              <th class="px-5 py-3.5 text-right text-xs font-semibold text-secondary uppercase tracking-wider">Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="comics-table-body" class="divide-y divide-[var(--border-subtle)]">
+            <tr>
+              <td colspan="6" class="px-5 py-12 text-center text-muted">Memuat daftar komik...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Pagination -->
+      <div id="comics-pagination" class="px-5 py-3.5 border-t border-subtle flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-secondary">
+        <span id="comics-page-info">Halaman 1 / 1</span>
+        <div class="flex items-center gap-2">
+          <button type="button" id="btn-page-prev" class="btn-glass h-8 px-3 rounded-lg text-xs disabled:opacity-50" disabled>← Sebelumnya</button>
+          <button type="button" id="btn-page-next" class="btn-glass h-8 px-3 rounded-lg text-xs disabled:opacity-50" disabled>Berikutnya →</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2: Bulk Provider Recovery -->
+  <section id="panel-bulk" class="hidden space-y-5">
+    <!-- Info Banner -->
+    <div class="surface-card rounded-2xl p-4 border-l-4 border-l-amber-500">
+      <p class="text-sm font-semibold text-primary">Aturan Aman Pemulihan Massal</p>
+      <ul class="mt-1.5 text-xs text-secondary space-y-1 list-disc list-inside">
+        <li>Pencocokan lintas provider hanya memakai <strong class="text-primary">exact slug</strong> (<code class="font-mono">komik.param</code>) atau mapping <code class="font-mono">komik_source</code> — tanpa fuzzy title matching.</li>
+        <li>Proses berjalan <strong class="text-primary">in-place</strong> (tidak menghapus ID/slug <code class="font-mono">komik</code>/<code class="font-mono">chapter</code>) agar bookmark, riwayat baca, dan read chapters MongoDB tetap utuh.</li>
+        <li>Menerapkan <strong class="text-primary">Scrape-Before-Delete</strong> dan menyimpan checkpoint atomik setelah setiap komik sehingga aman di-<em>resume</em> bila proxy habis (exit code 2) atau dihentikan.</li>
+        <li>Judul yang tidak ditemukan di provider tujuan masuk laporan <code class="font-mono">unmatchedComics</code> untuk ditautkan manual.</li>
+      </ul>
+    </div>
+
+    <div class="grid grid-cols-1 xl:grid-cols-5 gap-5">
+      <!-- Form Control -->
+      <form id="bulk-override-form" class="xl:col-span-2 surface-card rounded-2xl p-5 space-y-4">
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="font-display text-lg font-bold text-primary">Kontrol Recovery Massal</h3>
+          <a href="/admin/scraper" class="text-xs font-semibold text-accent hover:underline">Atur Proxy →</a>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="bulk-from" class="block text-xs font-semibold text-secondary mb-1.5">Dari Provider Bermasalah</label>
+            <select id="bulk-from" class="input-glass w-full h-10 px-3 rounded-xl text-sm">
+              <option value="shinigami">Shinigami</option>
+              <option value="komiku">Komiku</option>
+            </select>
+          </div>
+          <div>
+            <label for="bulk-to" class="block text-xs font-semibold text-secondary mb-1.5">Ke Provider Sehat</label>
+            <select id="bulk-to" class="input-glass w-full h-10 px-3 rounded-xl text-sm">
+              <option value="komiku">Komiku</option>
+              <option value="shinigami">Shinigami</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="bulk-mode" class="block text-xs font-semibold text-secondary mb-1.5">Mode Override</label>
+            <select id="bulk-mode" class="input-glass w-full h-10 px-3 rounded-xl text-sm">
+              <option value="full-replace">Full Replace (Semua)</option>
+              <option value="selective">Selective (Pilih Field)</option>
+            </select>
+          </div>
+          <div>
+            <label for="bulk-limit" class="block text-xs font-semibold text-secondary mb-1.5">Batas Komik (0 = Semua)</label>
+            <input id="bulk-limit" type="number" min="0" max="10000" value="0" class="input-glass w-full h-10 px-3 rounded-xl text-sm tabular-nums">
+          </div>
+        </div>
+
+        <div id="bulk-selective-box" class="hidden space-y-3 p-3.5 rounded-xl bg-subtle border border-subtle">
+          <p class="text-xs font-semibold text-primary">Field yang Di-override</p>
+          <div class="grid grid-cols-2 gap-2 text-xs text-secondary">
+            <% ['thumbnail','title','description','synopsis','genres','status','author','comic_type'].forEach(function (f) { %>
+              <label class="inline-flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" class="bulk-field-cb rounded border-subtle accent-sky-500" value="<%= f %>">
+                <span><%= f %></span>
+              </label>
+            <% }); %>
+          </div>
+          <div>
+            <label for="bulk-chapters-scope" class="block text-xs font-semibold text-secondary mb-1">Cakupan Chapter</label>
+            <select id="bulk-chapters-scope" class="input-glass w-full h-9 px-3 rounded-lg text-xs">
+              <option value="none">Tidak Ubah Chapter</option>
+              <option value="missing">Hanya Insert Chapter Hilang</option>
+              <option value="all">Ganti Semua Chapter</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label for="bulk-proxy-mode" class="block text-xs font-semibold text-secondary mb-1.5">Mode Proxy</label>
+          <select id="bulk-proxy-mode" class="input-glass w-full h-10 px-3 rounded-xl text-sm">
+            <option value="">Ikuti Pengaturan Proxy (<%= proxySummaryText %>)</option>
+            <option value="off">Direct / Proxy OFF</option>
+          </select>
+        </div>
+
+        <div class="space-y-2 text-xs text-secondary">
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input id="bulk-switch-primary" type="checkbox" checked class="rounded border-subtle accent-sky-500">
+            <span>Pindahkan <code class="font-mono">komik.source</code> (primary) ke provider tujuan</span>
+          </label>
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input id="bulk-skip-images" type="checkbox" class="rounded border-subtle accent-sky-500">
+            <span>Skip Images (hanya metadata / daftar chapter)</span>
+          </label>
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input id="bulk-dry-run" type="checkbox" class="rounded border-subtle accent-sky-500">
+            <span>Dry Run (uji rencana tanpa mengubah database)</span>
+          </label>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5 pt-2">
+          <button type="button" data-bulk-action="reset" class="btn-primary h-10 px-3 rounded-xl text-xs sm:text-sm font-semibold">Mulai Baru (Reset)</button>
+          <button type="button" data-bulk-action="resume" class="btn-glass h-10 px-3 rounded-xl text-xs sm:text-sm font-semibold">Lanjutkan (Resume)</button>
+          <button type="button" data-bulk-action="retryFailed" class="btn-glass h-10 px-3 rounded-xl text-xs sm:text-sm font-semibold">Retry Gagal</button>
+          <button type="button" data-bulk-action="retryUnmatched" class="btn-glass h-10 px-3 rounded-xl text-xs sm:text-sm font-semibold">Retry Unmatched</button>
+        </div>
+      </form>
+
+      <!-- Live Console -->
+      <div class="xl:col-span-3 surface-card rounded-2xl p-5 flex flex-col gap-3">
+        <div class="flex items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span id="bulk-job-dot" class="w-2.5 h-2.5 rounded-full <%= safeStatus.running ? 'bg-amber-500 pulse-dot' : 'bg-emerald-500' %>"></span>
+            <h3 class="font-display text-lg font-bold text-primary truncate">Live Console &amp; Status Job</h3>
+          </div>
+          <div class="flex items-center gap-2 flex-shrink-0">
+            <button type="button" id="btn-bulk-refresh" class="btn-glass h-9 px-3 rounded-xl text-xs">Refresh</button>
+            <button type="button" id="btn-bulk-stop" class="h-9 px-3.5 rounded-xl text-xs font-semibold border border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-500/20 transition-colors disabled:opacity-40" <%= safeStatus.running ? '' : 'disabled' %>>
+              Stop Job
+            </button>
+          </div>
+        </div>
+
+        <pre id="bulk-console-output" class="flex-1 min-h-[280px] max-h-[420px] overflow-auto rounded-xl bg-slate-950 text-slate-200 border border-slate-800 p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap">Belum ada output override aktif.</pre>
+      </div>
+    </div>
+
+    <!-- Checkpoint & Reports -->
+    <div id="bulk-checkpoints-container" class="space-y-4">
+      <div class="surface-card rounded-2xl p-5 text-sm text-muted">Memuat laporan checkpoint...</div>
+    </div>
+  </section>
+</div>
+
+<script>
+  (function () {
+    const initialCheckpoints = <%- JSON.stringify(safeCheckpoints).replace(/</g, '\\u003c') %>;
+    let currentPage = 1;
+    let totalPages = 1;
+    let pollTimer = null;
+    let isJobRunning = <%= safeStatus.running ? 'true' : 'false' %>;
+
+    function escapeHtml(val) {
+      return String(val == null ? '' : val)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function isSafeHttpUrl(url) {
+      if (typeof url !== 'string' || !url.trim()) return false;
+      try {
+        const parsed = new URL(url.trim());
+        return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+      } catch (e) {
+        return false;
+      }
+    }
+
+    async function fetchJson(url, opts) {
+      const res = await fetch(url, Object.assign({
+        headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' }
+      }, opts || {}));
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg = payload.message || payload.error || ('HTTP ' + res.status);
+        throw new Error(msg);
+      }
+      return payload;
+    }
+
+    function providerBadge(source, isPrimary) {
+      const src = String(source || 'komiku').toLowerCase();
+      const cls = src === 'shinigami'
+        ? 'bg-purple-500/15 text-purple-600 dark:text-purple-300 border-purple-500/30'
+        : 'bg-sky-500/15 text-sky-600 dark:text-sky-300 border-sky-500/30';
+      const label = src + (isPrimary ? ' ★' : '');
+      return '<span class="inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded-full border ' + cls + '">' + escapeHtml(label) + '</span>';
+    }
+
+    function formatDate(val) {
+      if (!val) return '-';
+      const d = new Date(val);
+      if (isNaN(d.getTime())) return '-';
+      return d.toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    }
+
+    function switchTab(tabName) {
+      const isBulk = tabName === 'bulk';
+      document.getElementById('panel-list').classList.toggle('hidden', isBulk);
+      document.getElementById('panel-bulk').classList.toggle('hidden', !isBulk);
+      document.querySelectorAll('.tab-btn').forEach(function (btn) {
+        const active = btn.dataset.tab === tabName;
+        btn.setAttribute('aria-selected', active ? 'true' : 'false');
+        btn.classList.toggle('bg-[var(--bg-surface)]', active);
+        btn.classList.toggle('text-primary', active);
+        btn.classList.toggle('shadow-sm', active);
+        btn.classList.toggle('text-secondary', !active);
+      });
+      if (isBulk) {
+        loadBulkStatus();
+      }
+    }
+
+    function updateJobIndicators(running, activeJob) {
+      isJobRunning = Boolean(running);
+      const label = running && activeJob ? ('Berjalan: ' + activeJob.type) : 'Idle';
+      const statText = document.getElementById('stat-job-status');
+      const statDot = document.getElementById('stat-job-dot');
+      const bulkDot = document.getElementById('bulk-job-dot');
+      const stopBtn = document.getElementById('btn-bulk-stop');
+
+      if (statText) statText.textContent = label;
+      [statDot, bulkDot].forEach(function (dot) {
+        if (!dot) return;
+        dot.classList.toggle('bg-amber-500', isJobRunning);
+        dot.classList.toggle('pulse-dot', isJobRunning);
+        dot.classList.toggle('bg-emerald-500', !isJobRunning);
+      });
+      if (stopBtn) stopBtn.disabled = !isJobRunning;
+
+      if (isJobRunning && !pollTimer) {
+        pollTimer = setInterval(function () {
+          loadBulkStatus(true);
+        }, 3000);
+      } else if (!isJobRunning && pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+    }
+
+    function updateBreakdown(bd) {
+      if (!bd) return;
+      const elTotal = document.getElementById('stat-total');
+      const elK = document.getElementById('stat-komiku');
+      const elS = document.getElementById('stat-shinigami');
+      if (elTotal) elTotal.textContent = Number(bd.total || 0).toLocaleString('id-ID');
+      if (elK) elK.textContent = Number(bd.komiku || 0).toLocaleString('id-ID');
+      if (elS) elS.textContent = Number(bd.shinigami || 0).toLocaleString('id-ID');
+    }
+
+    async function loadComics(page) {
+      currentPage = Math.max(1, page || 1);
+      const tbody = document.getElementById('comics-table-body');
+      tbody.innerHTML = '<tr><td colspan="6" class="px-5 py-10 text-center text-muted">Memuat daftar komik...</td></tr>';
+
+      const params = new URLSearchParams({
+        page: String(currentPage),
+        limit: '20',
+        q: document.getElementById('filter-q').value.trim(),
+        source: document.getElementById('filter-source').value,
+        status: document.getElementById('filter-status').value,
+        type: document.getElementById('filter-type').value,
+        sort: document.getElementById('filter-sort').value
+      });
+
+      try {
+        const res = await fetchJson('/api/admin/comics?' + params.toString());
+        const data = res.data || {};
+        const items = Array.isArray(data.items) ? data.items : [];
+        const pg = data.pagination || { page: 1, totalPages: 1, total: 0 };
+        totalPages = pg.totalPages || 1;
+        updateBreakdown(data.sourceBreakdown);
+
+        document.getElementById('comics-page-info').textContent =
+          'Halaman ' + pg.page + ' / ' + totalPages + ' (' + Number(pg.total || 0).toLocaleString('id-ID') + ' komik)';
+        document.getElementById('btn-page-prev').disabled = pg.page <= 1;
+        document.getElementById('btn-page-next').disabled = pg.page >= totalPages;
+
+        if (items.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="6" class="px-5 py-12 text-center text-muted">Tidak ada komik yang cocok dengan filter.</td></tr>';
+          return;
+        }
+
+        tbody.innerHTML = items.map(function (c) {
+          const thumbHtml = isSafeHttpUrl(c.thumbnail)
+            ? '<img src="' + escapeHtml(c.thumbnail) + '" alt="" referrerpolicy="no-referrer" loading="lazy" class="w-10 h-14 rounded-lg object-cover bg-subtle flex-shrink-0 border border-subtle">'
+            : '<div class="w-10 h-14 rounded-lg bg-subtle flex-shrink-0 border border-subtle flex items-center justify-center text-[10px] text-muted">N/A</div>';
+
+          const primary = String(c.source || 'komiku').toLowerCase();
+          const secondarySources = (Array.isArray(c.sources) ? c.sources : [])
+            .filter(function (s) { return String(s.source || '').toLowerCase() !== primary; });
+
+          const badges = providerBadge(primary, true) + secondarySources.map(function (s) {
+            return ' ' + providerBadge(s.source, false);
+          }).join('');
+
+          const manageUrl = '/admin/comics/' + encodeURIComponent(c.param);
+          const publicUrl = '/comics/' + encodeURIComponent(c.param);
+
+          return '<tr class="hover:bg-subtle/60 transition-colors">' +
+            '<td class="px-5 py-3">' +
+              '<div class="flex items-center gap-3 min-w-[220px]">' +
+                thumbHtml +
+                '<div class="min-w-0">' +
+                  '<a href="' + manageUrl + '" class="font-semibold text-primary hover:text-accent transition-colors line-clamp-1">' + escapeHtml(c.title) + '</a>' +
+                  '<p class="text-[11px] font-mono text-muted truncate">' + escapeHtml(c.param) + '</p>' +
+                '</div>' +
+              '</div>' +
+            '</td>' +
+            '<td class="px-5 py-3 whitespace-nowrap"><div class="flex flex-wrap gap-1">' + badges + '</div></td>' +
+            '<td class="px-5 py-3 whitespace-nowrap text-secondary text-xs">' + escapeHtml(c.latest_chapter || '-') + '</td>' +
+            '<td class="px-5 py-3 whitespace-nowrap text-right font-semibold text-primary tabular-nums">' + Number(c.chapter_count || 0).toLocaleString('id-ID') + '</td>' +
+            '<td class="px-5 py-3 whitespace-nowrap"><span class="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-subtle text-secondary">' + escapeHtml(c.status || 'Ongoing') + '</span></td>' +
+            '<td class="px-5 py-3 whitespace-nowrap text-right">' +
+              '<div class="inline-flex items-center gap-1.5">' +
+                '<a href="' + manageUrl + '" class="btn-primary h-8 px-3 rounded-lg text-xs inline-flex items-center">Kelola</a>' +
+                '<a href="' + publicUrl + '" target="_blank" rel="noopener noreferrer" class="btn-glass h-8 px-2.5 rounded-lg text-xs inline-flex items-center" title="Buka halaman publik">Buka</a>' +
+              '</div>' +
+            '</td>' +
+          '</tr>';
+        }).join('');
+      } catch (err) {
+        tbody.innerHTML = '<tr><td colspan="6" class="px-5 py-10 text-center text-red-500">' + escapeHtml(err.message) + '</td></tr>';
+      }
+    }
+
+    function renderCheckpoints(checkpoints) {
+      const container = document.getElementById('bulk-checkpoints-container');
+      const pairs = [
+        { key: 'shinigami-to-komiku', label: 'Shinigami → Komiku' },
+        { key: 'komiku-to-shinigami', label: 'Komiku → Shinigami' }
+      ];
+
+      container.innerHTML = pairs.map(function (p) {
+        const cp = checkpoints ? checkpoints[p.key] : null;
+        if (!cp) {
+          return '<div class="surface-card rounded-2xl p-4 flex items-center justify-between gap-3">' +
+            '<div><h4 class="font-display font-bold text-primary text-sm">' + escapeHtml(p.label) + '</h4>' +
+            '<p class="text-xs text-muted mt-0.5">Belum ada checkpoint tersimpan.</p></div>' +
+            '<span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-subtle text-muted">Belum Ada</span>' +
+          '</div>';
+        }
+
+        const completed = Array.isArray(cp.completedComics) ? cp.completedComics : [];
+        const unmatched = Array.isArray(cp.unmatchedComics) ? cp.unmatchedComics : [];
+        const failed = Array.isArray(cp.failedComics) ? cp.failedComics : [];
+        const st = String(cp.status || 'unknown');
+        const stCls = st === 'completed'
+          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+          : (st === 'paused_proxy_exhausted' || st === 'failed'
+              ? 'bg-red-500/15 text-red-600 dark:text-red-400'
+              : 'bg-amber-500/15 text-amber-600 dark:text-amber-400');
+
+        let html = '<div class="surface-card rounded-2xl p-5 space-y-4">' +
+          '<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">' +
+            '<div>' +
+              '<h4 class="font-display font-bold text-primary">' + escapeHtml(p.label) + '</h4>' +
+              '<p class="text-xs text-muted mt-0.5">Update terakhir: ' + escapeHtml(formatDate(cp.lastUpdated)) + '</p>' +
+            '</div>' +
+            '<span class="self-start sm:self-auto px-2.5 py-1 rounded-full text-xs font-semibold ' + stCls + '">' + escapeHtml(st) + '</span>' +
+          '</div>' +
+          (cp.stopReason ? '<p class="text-xs text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded-xl px-3 py-2">' + escapeHtml(cp.stopReason) + '</p>' : '') +
+          '<div class="grid grid-cols-3 gap-3 text-center">' +
+            '<div class="rounded-xl bg-subtle p-3"><p class="font-display text-xl font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums">' + completed.length + '</p><p class="text-[11px] text-muted">Selesai</p></div>' +
+            '<div class="rounded-xl bg-subtle p-3"><p class="font-display text-xl font-extrabold text-amber-600 dark:text-amber-400 tabular-nums">' + unmatched.length + '</p><p class="text-[11px] text-muted">Unmatched</p></div>' +
+            '<div class="rounded-xl bg-subtle p-3"><p class="font-display text-xl font-extrabold text-red-500 dark:text-red-400 tabular-nums">' + failed.length + '</p><p class="text-[11px] text-muted">Gagal</p></div>' +
+          '</div>';
+
+        if (unmatched.length > 0) {
+          html += '<details class="rounded-xl border border-subtle overflow-hidden">' +
+            '<summary class="px-4 py-2.5 bg-subtle text-xs font-semibold text-primary cursor-pointer">Laporan Unmatched (' + unmatched.length + ' judul)</summary>' +
+            '<div class="overflow-x-auto"><table class="w-full text-xs"><thead class="border-b border-subtle"><tr>' +
+              '<th class="px-4 py-2 text-left text-secondary">Judul / Slug</th><th class="px-4 py-2 text-left text-secondary">Alasan</th><th class="px-4 py-2 text-right text-secondary">Tindakan</th>' +
+            '</tr></thead><tbody class="divide-y divide-[var(--border-subtle)]">' +
+            unmatched.map(function (u) {
+              return '<tr>' +
+                '<td class="px-4 py-2"><p class="font-semibold text-primary">' + escapeHtml(u.title || u.param) + '</p><p class="font-mono text-[11px] text-muted">' + escapeHtml(u.param) + '</p></td>' +
+                '<td class="px-4 py-2 text-secondary">' + escapeHtml(u.reason || '-') + '</td>' +
+                '<td class="px-4 py-2 text-right whitespace-nowrap"><a href="/admin/comics/' + encodeURIComponent(u.param) + '" class="text-accent font-semibold hover:underline">Link Manual →</a></td>' +
+              '</tr>';
+            }).join('') +
+            '</tbody></table></div></details>';
+        }
+
+        if (failed.length > 0) {
+          html += '<details class="rounded-xl border border-subtle overflow-hidden">' +
+            '<summary class="px-4 py-2.5 bg-subtle text-xs font-semibold text-primary cursor-pointer">Laporan Gagal (' + failed.length + ' judul)</summary>' +
+            '<div class="overflow-x-auto"><table class="w-full text-xs"><thead class="border-b border-subtle"><tr>' +
+              '<th class="px-4 py-2 text-left text-secondary">Judul / Slug</th><th class="px-4 py-2 text-center text-secondary">Percobaan</th><th class="px-4 py-2 text-left text-secondary">Error</th>' +
+            '</tr></thead><tbody class="divide-y divide-[var(--border-subtle)]">' +
+            failed.map(function (f) {
+              return '<tr>' +
+                '<td class="px-4 py-2"><p class="font-semibold text-primary">' + escapeHtml(f.title || f.param) + '</p><p class="font-mono text-[11px] text-muted">' + escapeHtml(f.param) + '</p></td>' +
+                '<td class="px-4 py-2 text-center tabular-nums">' + Number(f.attempts || 1) + '</td>' +
+                '<td class="px-4 py-2 text-red-500 dark:text-red-400">' + escapeHtml(f.reason || '-') + '</td>' +
+              '</tr>';
+            }).join('') +
+            '</tbody></table></div></details>';
+        }
+
+        html += '</div>';
+        return html;
+      }).join('');
+    }
+
+    async function loadBulkStatus(includeOutput) {
+      try {
+        const res = await fetchJson('/api/admin/comics/bulk-override/status');
+        const data = res.data || {};
+        updateBreakdown(data.sourceBreakdown);
+        updateJobIndicators(data.running, data.activeJob);
+        renderCheckpoints(data.checkpoints || {});
+
+        if (includeOutput || data.running || (data.lastBulkOverride && data.lastBulkOverride.endTime)) {
+          const outRes = await fetch('/api/admin/scraper/output', { headers: { 'Accept': 'application/json' } });
+          if (outRes.ok) {
+            const outPayload = await outRes.json();
+            const lines = (outPayload.data && Array.isArray(outPayload.data.output))
+              ? outPayload.data.output
+              : (Array.isArray(outPayload.output) ? outPayload.output : []);
+            const pre = document.getElementById('bulk-console-output');
+            if (pre && lines.length > 0) {
+              pre.textContent = lines.join('\n');
+              pre.scrollTop = pre.scrollHeight;
+            }
+          }
+        }
+      } catch (err) {
+        showToast('Gagal memuat status bulk override: ' + err.message, 'error');
+      }
+    }
+
+    async function startBulkOverride(actionFlag) {
+      const from = document.getElementById('bulk-from').value;
+      const to = document.getElementById('bulk-to').value;
+      const mode = document.getElementById('bulk-mode').value;
+      const limit = parseInt(document.getElementById('bulk-limit').value, 10) || 0;
+      const proxyMode = document.getElementById('bulk-proxy-mode').value;
+      const switchPrimary = document.getElementById('bulk-switch-primary').checked;
+      const skipImages = document.getElementById('bulk-skip-images').checked;
+      const dryRun = document.getElementById('bulk-dry-run').checked;
+
+      if (from === to) {
+        showToast('Provider asal dan tujuan harus berbeda.', 'error');
+        return;
+      }
+
+      const payload = {
+        from,
+        to,
+        mode,
+        limit,
+        switchPrimary,
+        skipImages,
+        dryRun
+      };
+      if (proxyMode) payload.proxyMode = proxyMode;
+      if (mode === 'selective') {
+        payload.fields = Array.from(document.querySelectorAll('.bulk-field-cb:checked')).map(function (cb) { return cb.value; });
+        payload.chaptersScope = document.getElementById('bulk-chapters-scope').value;
+      }
+      if (actionFlag) payload[actionFlag] = true;
+
+      if (actionFlag === 'reset' && !dryRun) {
+        const okConfirm = window.confirm('Mulai ulang pemulihan massal dari ' + from + ' ke ' + to + '? Checkpoint sebelumnya akan direset.');
+        if (!okConfirm) return;
+      }
+
+      try {
+        await fetchJson('/api/admin/comics/bulk-override', {
+          method: 'POST',
+          body: JSON.stringify(payload)
+        });
+        showToast('Job bulk provider recovery dimulai.', 'success');
+        document.getElementById('bulk-console-output').textContent = 'Memulai job bulk-override (' + from + ' → ' + to + ')...';
+        updateJobIndicators(true, { type: 'bulk-override' });
+        setTimeout(function () { loadBulkStatus(true); }, 1000);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    async function stopRunningJob() {
+      try {
+        await fetchJson('/api/admin/scraper/stop', { method: 'POST' });
+        showToast('Permintaan berhenti dikirim.', 'info');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    // Event bindings
+    document.querySelectorAll('.tab-btn').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        switchTab(btn.dataset.tab);
+      });
+    });
+
+    document.getElementById('comics-filter-form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      loadComics(1);
+    });
+    document.getElementById('btn-filter-reset').addEventListener('click', function () {
+      document.getElementById('filter-q').value = '';
+      document.getElementById('filter-source').value = '';
+      document.getElementById('filter-status').value = '';
+      document.getElementById('filter-type').value = '';
+      document.getElementById('filter-sort').value = 'updated';
+      loadComics(1);
+    });
+    document.getElementById('btn-page-prev').addEventListener('click', function () {
+      if (currentPage > 1) loadComics(currentPage - 1);
+    });
+    document.getElementById('btn-page-next').addEventListener('click', function () {
+      if (currentPage < totalPages) loadComics(currentPage + 1);
+    });
+
+    document.getElementById('bulk-from').addEventListener('change', function (e) {
+      document.getElementById('bulk-to').value = e.target.value === 'komiku' ? 'shinigami' : 'komiku';
+    });
+    document.getElementById('bulk-to').addEventListener('change', function (e) {
+      document.getElementById('bulk-from').value = e.target.value === 'komiku' ? 'shinigami' : 'komiku';
+    });
+    document.getElementById('bulk-mode').addEventListener('change', function (e) {
+      const isSelective = e.target.value === 'selective';
+      document.getElementById('bulk-selective-box').classList.toggle('hidden', !isSelective);
+      if (!isSelective) {
+        document.getElementById('bulk-switch-primary').checked = true;
+      }
+    });
+
+    document.querySelectorAll('[data-bulk-action]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        startBulkOverride(btn.dataset.bulkAction);
+      });
+    });
+    document.getElementById('btn-bulk-refresh').addEventListener('click', function () { loadBulkStatus(true); });
+    document.getElementById('btn-bulk-stop').addEventListener('click', stopRunningJob);
+
+    // Init
+    renderCheckpoints(initialCheckpoints);
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('tab') === 'bulk' || window.location.hash === '#bulk') {
+      switchTab('bulk');
+    } else {
+      loadComics(1);
+    }
+    if (isJobRunning) {
+      updateJobIndicators(true, <%- JSON.stringify(safeStatus.activeJob || null).replace(/</g, '\\u003c') %>);
+    }
+  })();
+</script>
