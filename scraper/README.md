@@ -1,6 +1,6 @@
 # AF-Komik Scraper
 
-Scraper mandiri untuk mengambil data komik dari komiku.org dan menyimpannya ke database MySQL.
+Scraper mandiri untuk mengambil data komik dari **Komiku (`komiku.to`)** dan **Shinigami**, lalu menyimpannya ke database MySQL.
 
 ## 📋 Daftar Isi
 
@@ -726,6 +726,19 @@ npm run shinigami:single -- <uuid-atau-judul>
 ```
 
 > Progress file untuk Shinigami dipisahkan di `scraper/progress-full-shinigami.json`, sehingga tidak bentrok dengan `progress-full.json` milik Komiku. Slug komik yang bentrok antar sumber otomatis diberi suffix `-shinigami`.
+
+---
+
+## 🔄 Migrasi Komiku v2 (`komiku.to`)
+
+Provider `komiku` kini memakai arsitektur **API-first + fallback SSR HTML** berbasis `KOMIKU_BASE_URL` (default `https://komiku.to`) dan User-Agent global `SCRAPER_USER_AGENT`:
+
+| Tahap | Endpoint Utama (JSON API) | Catatan |
+|-------|---------------------------|---------|
+| Daftar komik | `GET {KOMIKU_BASE_URL}/api/comics?view=list&page={n}` | `per_page=24`, mendukung `scrapePageWithMeta()` untuk Full Multi-Branch Queue, `sort=popular`, dan pencarian |
+| Detail komik | `GET {KOMIKU_BASE_URL}/api/comics/{slug}/` | Metadata lengkap (`summary`, `synopsis`, `genres`, `type`, `status`, `thumbnail`), mengikuti `redirect`, fallback SSR HTML `/manga/{slug}` |
+| Daftar chapter | `GET {KOMIKU_BASE_URL}/api/comics/{slug}/chapters` | Seluruh chapter tanpa terpotong 60 item SSR, otomatis melewati `is_premium: true` |
+| Gambar chapter | `GET {KOMIKU_BASE_URL}/api/comics/{slug}/chapters/{number}/pages` | Tanpa `?merged=1`, header `Referer` halaman chapter (`/{chapterParam}`), mendukung potongan multi-part, fallback SSR HTML dengan `Referer` detail komik (`/manga/{slug}`) |
 
 ---
 

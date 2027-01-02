@@ -135,7 +135,9 @@ node scraper/fix-chapters.js [--source all|komiku|shinigami] [--comic <param>|--
 - **Multi-source tracking**: Migrasi `database/migrations/003_add_source_columns.js` menambahkan `komik.source`, `komik.source_id`, dan `chapter.source_id`. Progress file dipisah (`progress-full.json` untuk Komiku, `progress-full-shinigami.json` untuk Shinigami).
 - **Multi-Branch Full Scraper & Proxy Webshare Free**: Menggunakan antrian dinamis `queue`, default `2` cabang / maksimal `5` cabang (`SCRAPER_MAX_BRANCHES`), proxy default `OFF` (5 mode: `off`/`per_branch`/`shared_group`/`single_shared`/`rotate`). Dikelola via `/admin/scraper` atau API `GET/PUT /api/admin/scraper/proxies`, `POST /api/admin/scraper/proxies/sync-webshare`, dan `POST /api/admin/scraper/proxies/test`. Saat seluruh proxy habis/terblokir, scraper melakukan graceful halt (exit code `2` / `paused_proxy_exhausted`) dengan 4-lapis anti-skip (`partialPages`, 2-empty-pages EOF, backfill chapter tanpa gambar, dead-letter `--retry-failed`).
 - **Periodic Auto-Scraper**: Diatur lewat `/admin/scraper` (atau `GET/PUT /api/admin/scraper/schedule`, `POST /api/admin/scraper/schedule/toggle`, `POST /api/admin/scraper/schedule/run-now`). Default nonaktif (`daily` pukul `07:00 WIB`, source `shinigami`, interval minimum `15` menit untuk mode `every_minutes` dan custom `cron`).
-- **Env var opsional Shinigami**: `SHINIGAMI_BASE_URL`, `SHINIGAMI_API_URL`, `SHINIGAMI_IMAGE_BASE_URL`, `CF_CLEARANCE`, `SCRAPER_USER_AGENT`.
+- **Env var Komiku v2 (`komiku.to`, API-first + fallback SSR HTML)**: `KOMIKU_BASE_URL` (default `https://komiku.to`).
+- **Env var opsional Shinigami**: `SHINIGAMI_BASE_URL`, `SHINIGAMI_API_URL`, `SHINIGAMI_IMAGE_BASE_URL`, `CF_CLEARANCE`.
+- **Env var global scraper HTTP**: `SCRAPER_USER_AGENT` (berlaku untuk Komiku, Shinigami, Full Multi-Branch, dan Proxy Test; selalu diprioritaskan di atas rotasi UA cabang bila diisi).
 
 ### Script Pengujian yang Ada
 ```bash
@@ -172,7 +174,7 @@ node test-smart-logger-production.js
   - Saat data komik/chapter berubah, panggil `cacheService.invalidateComic(...)`, `cacheService.invalidateChapter(...)`, `cacheService.invalidateHomepage()`, atau `statsService.invalidateCache()`.
   - Cache bisa dimatikan saat debugging via `CACHE_ENABLED=false`.
 - **Views**: Gunakan EJS dengan layout dari `views/layouts/` (`main.ejs`, `admin.ejs`, `reader.ejs`). Setting `layout extractScripts` dan `layout extractStyles` aktif di `app.js`.
-- **Environment variables**: Lihat `.env.example` untuk daftar env var (`NODE_ENV`, `PORT`, `MONGODB_URI`, `MONGODB_DBNAME`, `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_USER`, `MYSQL_PASSWORD`, `MYSQL_DATABASE`, `SESSION_SECRET`, `SESSION_MAX_AGE`, `COOKIE_SECURE`, `CACHE_ENABLED`, `LOG_LEVEL`, `LOG_DIR`, `LOG_MAX_SIZE`, `LOG_RETENTION_DAYS`, `LOG_ERROR_RETENTION_DAYS`, `SLOW_QUERY_MS`, `SCRAPER_SCHEDULER_ENABLED`, `SCRAPER_DEFAULT_TIMEZONE`, `SCRAPER_DEFAULT_TIME`, `SCRAPER_DEFAULT_TIMEOUT_MINUTES`, `SCRAPER_MAX_BRANCHES`, `SCRAPER_DEFAULT_BRANCHES`, `SCRAPER_DB_POOL_LIMIT`). **Jangan pernah** commit atau menampilkan isi `.env`.
+- **Environment variables**: Lihat `.env.example` untuk daftar env var (`NODE_ENV`, `PORT`, `MONGODB_URI`, `MONGODB_DBNAME`, `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_USER`, `MYSQL_PASSWORD`, `MYSQL_DATABASE`, `SESSION_SECRET`, `SESSION_MAX_AGE`, `COOKIE_SECURE`, `CACHE_ENABLED`, `KOMIKU_BASE_URL`, `SHINIGAMI_BASE_URL`, `SHINIGAMI_API_URL`, `SHINIGAMI_IMAGE_BASE_URL`, `CF_CLEARANCE`, `SCRAPER_USER_AGENT`, `LOG_LEVEL`, `LOG_DIR`, `LOG_MAX_SIZE`, `LOG_RETENTION_DAYS`, `LOG_ERROR_RETENTION_DAYS`, `SLOW_QUERY_MS`, `SCRAPER_SCHEDULER_ENABLED`, `SCRAPER_DEFAULT_TIMEZONE`, `SCRAPER_DEFAULT_TIME`, `SCRAPER_DEFAULT_TIMEOUT_MINUTES`, `SCRAPER_MAX_BRANCHES`, `SCRAPER_DEFAULT_BRANCHES`, `SCRAPER_DB_POOL_LIMIT`). **Jangan pernah** commit atau menampilkan isi `.env`.
 
 ---
 

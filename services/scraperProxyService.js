@@ -623,19 +623,29 @@ const scraperProxyService = {
       return { config: toSafeConfig(existingDoc), results: [] };
     }
 
+    const komikuBaseUrl = (process.env.KOMIKU_BASE_URL || 'https://komiku.to').replace(/\/+$/, '');
+    const shinigamiBaseUrl = (process.env.SHINIGAMI_BASE_URL || 'https://s2.shinigami.mx').replace(/\/+$/, '');
+    const userAgent = (process.env.SCRAPER_USER_AGENT || '').trim()
+      || 'Mozilla/5.0 (Linux; Android 16; Pixel 10) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36';
+
     const targetUrl = testUrl || (
       source === 'komiku'
-        ? 'https://komiku.org/daftar-komik/'
+        ? `${komikuBaseUrl}/api/comics?view=list&page=1`
         : `${(process.env.SHINIGAMI_API_URL || 'https://api.shinigami.io/v1').replace(/\/+$/, '')}/manga/list?offset=0&limit=1`
     );
 
     const reqHeaders = source === 'komiku'
-      ? { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' }
-      : {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+      ? {
+          'User-Agent': userAgent,
           'Accept': 'application/json, text/plain, */*',
-          'Origin': (process.env.SHINIGAMI_BASE_URL || 'https://s2.shinigami.mx').replace(/\/+$/, ''),
-          'Referer': `${(process.env.SHINIGAMI_BASE_URL || 'https://s2.shinigami.mx').replace(/\/+$/, '')}/`
+          'Origin': komikuBaseUrl,
+          'Referer': komikuBaseUrl
+        }
+      : {
+          'User-Agent': userAgent,
+          'Accept': 'application/json, text/plain, */*',
+          'Origin': shinigamiBaseUrl,
+          'Referer': `${shinigamiBaseUrl}/`
         };
 
     const testedAt = new Date();
