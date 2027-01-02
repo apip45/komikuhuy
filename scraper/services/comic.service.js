@@ -166,6 +166,80 @@ const ComicService = {
   },
 
   /**
+   * Atomically switch the primary provider of an existing comic without
+   * altering komik.id or komik.param (preserves cross-DB references).
+   *
+   * @param {number} komikId
+   * @param {Object} target
+   * @param {string} target.source
+   * @param {string} target.sourceId
+   * @param {string|null} [target.sourceUrl=null]
+   * @returns {Promise<{switched: boolean, komikId: number, source: string, sourceId: string}>}
+   */
+  async switchPrimarySource(komikId, { source, sourceId, sourceUrl = null } = {}) {
+    if (!komikId) {
+      throw new Error('komikId is required for switchPrimarySource');
+    }
+    const cleanSource = String(source || '').trim().toLowerCase();
+    const cleanSourceId = (sourceId !== null && sourceId !== undefined)
+      ? String(sourceId).trim()
+      : '';
+
+    if (!cleanSource) {
+      throw new Error('source is required for switchPrimarySource');
+    }
+    if (!cleanSourceId) {
+      throw new Error('sourceId is required for switchPrimarySource');
+    }
+
+    try {
+      await db.transaction(async (connection) => {
+        await connection.execute(
+          'UPDATE komik SET source = ?, source_id = ?, updated_at = NOW() WHERE id = ?',
+          [cleanSource, cleanSourceId, komikId]
+        );
+
+        try {
+          await connection.execute(
+            'UPDATE komik_source SET is_primary = 0 WHERE komik_id = ?',
+            [komikId]
+          );
+          await connection.execute(
+            `INSERT INTO komik_source (komik_id, source, source_id, source_url, is_primary, last_synced_at)
+             VALUES (?, ?, ?, ?, 1, NOW())
+             ON DUPLICATE KEY UPDATE
+               source_id = VALUES(source_id),
+               source_url = COALESCE(VALUES(source_url), source_url),
+               is_primary = 1,
+               last_synced_at = NOW()`,
+            [komikId, cleanSource, cleanSourceId, sourceUrl || null]
+          );
+        } catch (err) {
+          if (err.code !== 'ER_NO_SUCH_TABLE') {
+            throw err;
+          }
+          logger.debug(`ComicService.switchPrimarySource skipped komik_source update (ER_NO_SUCH_TABLE) for comic ${komikId}`);
+        }
+      });
+
+      logger.info(`Switched primary source for comic ID ${komikId} to ${cleanSource} (${cleanSourceId})`);
+      return {
+        switched: true,
+        komikId,
+        source: cleanSource,
+        sourceId: cleanSourceId
+      };
+    } catch (error) {
+      logger.error(`ComicService.switchPrimarySource failed: ${error.message}`, {
+        komikId,
+        source: cleanSource,
+        sourceId: cleanSourceId
+      });
+      throw error;
+    }
+  },
+
+  /**
    * Get all provider mappings linked to a comic ID.
    *
    * @param {number} komikId
